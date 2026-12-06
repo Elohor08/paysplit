@@ -62,14 +62,14 @@ export default function DashboardHero({ firstName, notifications, exporting, onE
         </div>
 
         <div className="flex gap-3">
-          <Button
-            variant="outline"
-            loading={exporting}
-            onClick={onExport}
-            className="!h-[52px] !w-auto border-white/20 bg-transparent px-6 text-white hover:bg-white/10"
-          >
-            Export <Upload className="h-4 w-4" />
-          </Button>
+         <Button
+  variant="outline"
+  loading={exporting}
+  onClick={onExport}
+  className="!h-[52px] !w-auto gap-2 !rounded-xl !border !border-white/30 !bg-white/5 !px-6 !text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] backdrop-blur-sm hover:!bg-white/10"
+>
+  Export <Upload className="h-4 w-4" />
+</Button>
           <Button onClick={onCreateWallet} className="!h-[52px] !w-auto px-6">
             <Plus className="h-4 w-4" /> Create Wallet
           </Button>
