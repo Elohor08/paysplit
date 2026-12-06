@@ -1,0 +1,1937 @@
+﻿
+===== src\services\localApi.js =====
+
+import { BANKS, CATEGORIES, COUNTRIES } from "../utils/localData";
+import { localError, readStore, recall, writeStore } from "../utils/localStore";
+import { formatNairaSmart } from "../utils/money";
+
+const newId = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const pad = (n) => String(n).padStart(2, "0");
+const makeReference = (iso) =>
+  `PAY-${iso.slice(0, 10).replaceAll("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+// readStore only knows the original keys, so default the newer ones here.
+const read = () => ({
+  transactions: [],
+  notifications: [],
+  balances: {},
+  salaryBalance: 0,
+  hidden: [],
+  profile: {},
+  prefs: {},
+  ...readStore(),
+});
+
+const categoryName = (id) => [...recall("categories"), ...CATEGORIES].find((c) => c.id === id)?.name ?? "Other";
+const findBank = (code) => [...recall("banks"), ...BANKS].find((b) => b.code === code);
+const catOf = (d) => (typeof d.category === "string" ? d.category : d.category?.name ?? d.categoryName ?? "");
+
+// Local records plus anything the server returned earlier (cached by the services), without duplicates.
+const mergeById = (local, cached) => [...local, ...cached.filter((c) => !local.some((l) => l.id === c.id))];
+const withBalances = (list, s) =>
+  list.map((w) => ({
+    ...w,
+    balance: (Number(w.balance ?? w.availableBalance) || 0) + (s.balances?.[w.id] || 0),
+  }));
+const allWallets = (s) => withBalances(mergeById(s.wallets, recall("wallets")), s);
+const allBeneficiaries = (s) =>
+  mergeById(s.beneficiaries, recall("beneficiaries")).filter((b) => !s.hidden.includes(b.id));
+
+// Money is kobo. Percentage rules are a plain percent of the monthly salary.
+const amountOf = (rule, salary) =>
+  rule.method === "fixed" ? rule.value : Math.round((salary * rule.value) / 100);
+const sumRules = (rules, salary) => rules.reduce((t, r) => t + amountOf(r, salary), 0);
+
+const sumAbs = (rows) => rows.reduce((n, t) => n + Math.abs(t.signedAmount), 0);
+// Older local transactions don't store a destination id, so fall back to their rule.
+const destOf = (t, s) => t.destinationId ?? s.rules.find((r) => r.id === t.ruleId)?.destinationId;
+
+const searchRows = (rows, q) => {
+  if (!q) return rows;
+  const needle = String(q).toLowerCase();
+  return rows.filter((t) => `${t.destinationName} ${t.category} ${t.reference ?? ""}`.toLowerCase().includes(needle));
+};
+const paginate = (rows, params = {}) => {
+  const limit = Number(params.limit) || 10;
+  const page = Math.max(Number(params.page) || 1, 1);
+  return { items: rows.slice((page - 1) * limit, page * limit), total: rows.length, page, limit };
+};
+
+function nextPayday(day) {
+  const today = new Date();
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const make = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  let d = make(today.getFullYear(), today.getMonth());
+  if (d < start) d = make(today.getFullYear(), today.getMonth() + 1);
+  return d.toISOString();
+}
+
+function checklist(s) {
+  return {
+    setupChecklist: [
+      { key: "income", completed: Boolean(s.income) },
+      { key: "wallet", completed: allWallets(s).length > 0 },
+      { key: "beneficiary", completed: allBeneficiaries(s).length > 0 },
+      { key: "rule", completed: s.rules.length > 0 },
+    ],
+  };
+}
+
+function saveKyc(patch) {
+  const s = read();
+  s.kyc = { ...s.kyc, ...patch };
+  writeStore(s);
+  return s.kyc;
+}
+
+function validateRule(next, s, ignoreId) {
+  if (!(next.value > 0) || (next.method === "percentage" && next.value > 100)) {
+    throw localError(422, "INVALID_RULE_VALUE", "That value isn't valid for this method.");
+  }
+  const salary = s.income?.monthlyAmount ?? 0;
+  const others = s.rules.filter((r) => r.status === "active" && r.id !== ignoreId);
+  if (salary > 0 && next.status === "active" && sumRules(others, salary) + amountOf(next, salary) > salary) {
+    throw localError(422, "ALLOCATION_EXCEEDS_SALARY", "Your rules would add up to more than your monthly salary.");
+  }
+}
+
+const PREF_KEYS = ["salaryReceived", "splitCompleted", "transferUpdates", "accountUpdates"];
+const CHANNELS = ["push", "sms", "email"];
+const defaultPrefs = () =>
+  Object.fromEntries(
+    CHANNELS.map((c) => [c, Object.fromEntries(PREF_KEYS.map((k) => [k, k !== "accountUpdates"]))])
+  );
+const mergePrefs = (base, patch) => Object.fromEntries(CHANNELS.map((c) => [c, { ...base?.[c], ...patch?.[c] }]));
+
+const fileToDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(localError(422, "INVALID_IMAGE", "Couldn't read that image."));
+    r.readAsDataURL(file);
+  });
+
+export const localApi = {
+  /* ---------- KYC (only progress flags are stored, never IDs, photos or selfies) ---------- */
+  countries: () => COUNTRIES,
+
+  hasKycProgress: () => {
+    const k = read().kyc ?? {};
+    return Boolean(k.profileDone || k.identityDone || k.approved);
+  },
+
+  kycStatus: () => {
+    const k = read().kyc ?? {};
+    const approved = Boolean(k.approved);
+    return {
+      status: approved ? "approved" : "in_progress",
+      currentStep: approved || k.identityDone ? 3 : k.profileDone ? 2 : 1, // 1-based
+      local: true,
+    };
+  },
+
+  saveKycProfile: ({ countryCode, phoneNumber }) => {
+    saveKyc({ countryCode, phoneNumber, profileDone: true });
+    return localApi.kycStatus();
+  },
+
+  saveKycIdentity: (label) => {
+    saveKyc({ profileDone: true, identityDone: true, idLabel: label });
+    return { verified: true, label };
+  },
+
+  approveKycLiveness: () => {
+    saveKyc({ profileDone: true, identityDone: true, approved: true });
+    return { approved: true, status: "approved" };
+  },
+
+  /* ---------- reference data ---------- */
+  categories: () => CATEGORIES,
+  banks: () => BANKS,
+
+  /* ---------- setup ---------- */
+  progress: () => checklist(read()),
+  getIncome: () => read().income,
+  saveIncome: (payload) => {
+    const s = read();
+    s.income = { ...payload, updatedAt: now() };
+    writeStore(s);
+    return { income: s.income, ...checklist(s) };
+  },
+
+  /* ---------- wallets ---------- */
+  listWallets: () => ({ wallets: allWallets(read()) }),
+
+  createWallet: (p) => {
+    const s = read();
+    if (allWallets(s).some((w) => String(w.name).toLowerCase() === p.name.toLowerCase())) {
+      throw localError(409, "WALLET_NAME_TAKEN", "You already have a wallet with this name");
+    }
+    const wallet = {
+      id: newId(),
+      name: p.name,
+      categoryId: p.categoryId,
+      category: categoryName(p.categoryId),
+      accentColor: p.accentColor,
+      targetAmount: p.targetAmount ?? null,
+      balance: 0,
+      createdAt: now(),
+    };
+    s.wallets.push(wallet);
+    writeStore(s);
+    return wallet;
+  },
+
+  getWallet: (id) => {
+    const s = read();
+    const w = allWallets(s).find((x) => x.id === id);
+    if (!w) throw localError(404, "WALLET_NOT_FOUND", "Wallet not found");
+    const mine = s.transactions.filter((t) => t.type === "wallet" && destOf(t, s) === id);
+    return {
+      ...w,
+      availableBalance: w.balance,
+      totalAllocated: sumAbs(mine.filter((t) => t.movement !== "moved")),
+      totalMovedBack: sumAbs(mine.filter((t) => t.movement === "moved")),
+      rule: s.rules.find((r) => r.destinationId === id) ?? null,
+    };
+  },
+
+  updateWallet: (id, p) => {
+    const s = read();
+    const current = allWallets(s).find((w) => w.id === id);
+    if (!current) throw localError(404, "WALLET_NOT_FOUND", "Wallet not found");
+    if (p.name && allWallets(s).some((w) => w.id !== id && String(w.name).toLowerCase() === p.name.toLowerCase())) {
+      throw localError(409, "WALLET_NAME_TAKEN", "You already have a wallet with this name");
+    }
+    // Balances are added on top when reading, so store the base amount only.
+    const base = (Number(current.balance) || 0) - (s.balances?.[id] || 0);
+    const next = {
+      ...current,
+      balance: base,
+      ...(p.name && { name: p.name }),
+      ...(p.categoryId && { categoryId: p.categoryId, category: categoryName(p.categoryId) }),
+      ...(p.accentColor && { accentColor: p.accentColor }),
+      ...("targetAmount" in p && { targetAmount: p.targetAmount ?? null }),
+      updatedAt: now(),
+    };
+    const i = s.wallets.findIndex((w) => w.id === id);
+    if (i >= 0) s.wallets[i] = next;
+    else s.wallets.push(next);
+    writeStore(s);
+    return next;
+  },
+
+  // Move money from a wallet back to the salary account.
+  moveFunds: (id, { amount }) => {
+    const s = read();
+    const w = allWallets(s).find((x) => x.id === id);
+    if (!w) throw localError(404, "WALLET_NOT_FOUND", "Wallet not found");
+    const amt = Math.round(Number(amount) || 0);
+    if (amt <= 0) throw localError(422, "INVALID_AMOUNT", "Enter a valid amount.");
+    if (amt > (Number(w.balance) || 0)) {
+      throw localError(422, "INSUFFICIENT_BALANCE", "That's more than the wallet's available balance.");
+    }
+    const at = now();
+    s.balances[id] = (s.balances[id] || 0) - amt;
+    s.salaryBalance = (s.salaryBalance || 0) + amt;
+    s.transactions.unshift({
+      id: newId(),
+      reference: makeReference(at),
+      type: "wallet",
+      movement: "moved",
+      destinationId: id,
+      destinationName: `${w.name} Wallet`,
+      category: "Moved back",
+      createdAt: at,
+      status: "success",
+      signedAmount: amt, // positive = money returning to the salary account
+    });
+    s.notifications.unshift({
+      id: newId(),
+      message: `Moved ${formatNairaSmart(amt)} from ${w.name} back to your salary account.`,
+      createdAt: at,
+    });
+    s.transactions = s.transactions.slice(0, 200);
+    s.notifications = s.notifications.slice(0, 10);
+    writeStore(s);
+    return { moved: amt, balance: (Number(w.balance) || 0) - amt };
+  },
+
+  walletTransactions: (id, params = {}) => {
+    const s = read();
+    let rows = s.transactions.filter((t) => t.type === "wallet" && destOf(t, s) === id);
+    if (params.filter === "allocated") rows = rows.filter((t) => t.movement !== "moved");
+    if (params.filter === "moved") rows = rows.filter((t) => t.movement === "moved");
+    return paginate(searchRows(rows, params.search), params);
+  },
+
+  // "Money in" = allocations into wallets, "Money out" = moved back to salary.
+  walletActivity: (params = {}) => {
+    let rows = read().transactions.filter((t) => t.type === "wallet");
+    if (params.direction === "in") rows = rows.filter((t) => t.movement !== "moved");
+    if (params.direction === "out") rows = rows.filter((t) => t.movement === "moved");
+    return paginate(searchRows(rows, params.search), params);
+  },
+
+  /* ---------- beneficiaries ---------- */
+  resolveAccount: ({ bankCode, accountNumber }) => {
+    const bank = findBank(bankCode);
+    if (!bank) throw localError(422, "UNKNOWN_BANK", "Unknown bank");
+    return {
+      bankCode,
+      bankName: bank.name,
+      accountNumber,
+      accountName: `Demo account ••••${accountNumber.slice(-4)}`,
+    };
+  },
+
+  // Called with no params for the plain list, or with params for the paged table.
+  listBeneficiaries: (params) => {
+    const s = read();
+    const next = s.income?.paydayDay ? nextPayday(s.income.paydayDay) : null;
+    let rows = allBeneficiaries(s).map((b) => ({ ...b, nextSplit: next }));
+    if (!params) return { beneficiaries: rows };
+
+    if (params.status && params.status !== "all") rows = rows.filter((b) => (b.status ?? "active") === params.status);
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      rows = rows.filter((b) => `${b.accountName} ${b.bankName} ${b.accountNumber}`.toLowerCase().includes(q));
+    }
+    const p = paginate(rows, params);
+    return { beneficiaries: p.items, total: p.total };
+  },
+
+  createBeneficiary: (p) => {
+    const s = read();
+    const bank = findBank(p.bankCode);
+    if (!bank) throw localError(422, "UNKNOWN_BANK", "Unknown bank");
+    if (allBeneficiaries(s).some((b) => b.bankCode === p.bankCode && b.accountNumber === p.accountNumber)) {
+      throw localError(409, "BENEFICIARY_EXISTS", "You've already added this account");
+    }
+    const beneficiary = {
+      id: newId(),
+      bankCode: p.bankCode,
+      bankName: bank.name,
+      accountNumber: p.accountNumber,
+      accountName: `Demo account ••••${p.accountNumber.slice(-4)}`,
+      categoryId: p.categoryId,
+      category: categoryName(p.categoryId),
+      narration: p.narration ?? null,
+      status: "active",
+      createdAt: now(),
+    };
+    s.beneficiaries.push(beneficiary);
+    writeStore(s);
+    return beneficiary;
+  },
+
+  getBeneficiary: (id) => {
+    const s = read();
+    const b = allBeneficiaries(s).find((x) => x.id === id);
+    if (!b) throw localError(404, "BENEFICIARY_NOT_FOUND", "Beneficiary not found");
+    const mine = s.transactions.filter((t) => t.type === "beneficiary" && destOf(t, s) === id);
+    return { ...b, totalAllocated: sumAbs(mine), rule: s.rules.find((r) => r.destinationId === id) ?? null };
+  },
+
+  updateBeneficiary: (id, p) => {
+    const s = read();
+    const current = allBeneficiaries(s).find((b) => b.id === id);
+    if (!current) throw localError(404, "BENEFICIARY_NOT_FOUND", "Beneficiary not found");
+    const next = {
+      ...current,
+      ...(p.categoryId && { categoryId: p.categoryId, category: categoryName(p.categoryId) }),
+      ...("narration" in p && { narration: p.narration ?? null }),
+      ...(p.status && { status: p.status }),
+    };
+    const i = s.beneficiaries.findIndex((b) => b.id === id);
+    if (i >= 0) s.beneficiaries[i] = next;
+    else s.beneficiaries.push(next);
+    writeStore(s);
+    return next;
+  },
+
+  // Deleting a beneficiary deletes its rule too, as the API does.
+  deleteBeneficiary: (id) => {
+    const s = read();
+    s.beneficiaries = s.beneficiaries.filter((b) => b.id !== id);
+    s.rules = s.rules.filter((r) => r.destinationId !== id);
+    if (!s.hidden.includes(id)) s.hidden.push(id);
+    writeStore(s);
+    return { deleted: true };
+  },
+
+  beneficiaryTransactions: (id, params = {}) => {
+    const s = read();
+    const rows = s.transactions.filter((t) => t.type === "beneficiary" && destOf(t, s) === id);
+    return paginate(searchRows(rows, params.search), params);
+  },
+
+  /* ---------- split rules ---------- */
+   listRules: (params) => {
+    const s = read();
+    const wallets = allWallets(s);
+    const people = allBeneficiaries(s);
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+
+    let rows = s.rules
+      .map((r) => {
+        const dest = (r.destinationType === "wallet" ? wallets : people).find((d) => d.id === r.destinationId);
+        const name = dest ? dest.name ?? dest.accountName : r.destinationName;
+        const label =
+          r.destinationType === "wallet" ? `${name} (wallet)` : `${name}${dest?.bankName ? ` (${dest.bankName})` : ""}`;
+        const allocatedThisMonth = s.transactions
+          .filter((t) => t.ruleId === r.id && new Date(t.createdAt) >= monthStart)
+          .reduce((n, t) => n + Math.abs(t.signedAmount), 0);
+        return { ...r, destinationName: name, destinationLabel: label, allocatedThisMonth };
+      })
+      .sort((a, b) => a.priority - b.priority);
+
+    if (!params) return { items: rows, total: rows.length };
+
+    if (params.status && params.status !== "all") rows = rows.filter((r) => r.status === params.status);
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      rows = rows.filter((r) => `${r.name} ${r.destinationLabel}`.toLowerCase().includes(q));
+    }
+    return paginate(rows, params);
+  },
+
+  createRule: (p) => {
+    const s = read();
+    const destinationId = p.walletId ?? p.beneficiaryId;
+    const pool = p.destinationType === "wallet" ? allWallets(s) : allBeneficiaries(s);
+    const dest = pool.find((d) => d.id === destinationId);
+
+    if (!dest) throw localError(422, "DESTINATION_NOT_FOUND", "That destination no longer exists.");
+    if (s.rules.some((r) => r.destinationId === destinationId)) {
+      throw localError(409, "DESTINATION_HAS_RULE", "This destination already has a split rule.");
+    }
+    const draft = { method: p.method, value: p.value, status: p.status ?? "active" };
+    validateRule(draft, s);
+
+    const rule = {
+      id: newId(),
+      name: p.name,
+      priority: p.priority,
+      destinationType: p.destinationType,
+      destinationId,
+      destinationName: dest.name ?? dest.accountName,
+      ...draft,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    s.rules.push(rule);
+    writeStore(s);
+    return { rule, ...checklist(s) };
+  },
+
+  updateRule: (id, p) => {
+    const s = read();
+    const rule = s.rules.find((r) => r.id === id);
+    if (!rule) throw localError(404, "RULE_NOT_FOUND", "Rule not found");
+    const next = {
+      ...rule,
+      ...(p.name && { name: p.name }),
+      ...(p.priority && { priority: p.priority }),
+      ...(p.method && { method: p.method }),
+      ...(p.value !== undefined && { value: p.value }),
+      ...(p.status && { status: p.status }),
+    };
+    validateRule(next, s, id);
+    Object.assign(rule, next, { updatedAt: now() });
+    writeStore(s);
+    return { rule };
+  },
+
+    // Deleting a rule never touches past transactions, so split history is preserved.
+  deleteRule: (id) => {
+    const s = read();
+    s.rules = s.rules.filter((r) => r.id !== id);
+    writeStore(s);
+    return { deleted: true };
+  },
+
+  ruleSummary: () => {
+    const s = read();
+    const salary = s.income?.monthlyAmount ?? 0;
+    const active = s.rules.filter((r) => r.status === "active").sort((a, b) => a.priority - b.priority);
+    const segments = active.map((r) => ({ id: r.id, name: r.destinationName, amount: amountOf(r, salary) }));
+    const allocated = segments.reduce((n, x) => n + x.amount, 0);
+    return {
+      monthlySalary: salary,
+      totalAllocated: allocated,
+      remainder: Math.max(salary - allocated, 0),
+      percentOfSalary: salary ? Math.round((allocated / salary) * 100) : 0,
+      segments,
+    };
+  },
+
+  /* ---------- simulated salary: runs the rules and creates the activity ---------- */
+  simulateCredit: ({ amount, senderName, narration }) => {
+    const s = read();
+    const salary = Math.round(Number(amount) || 0);
+    if (salary <= 0) throw localError(422, "INVALID_AMOUNT", "Enter a valid salary amount.");
+
+    const at = now();
+    const employer = senderName ?? s.income?.employerName ?? "Employer";
+    let available = (s.salaryBalance ?? 0) + salary;
+
+    s.transactions.unshift({
+      id: newId(),
+      reference: makeReference(at),
+      type: "salary",
+      destinationName: employer,
+      category: "Salary",
+      narration: narration ?? "Salary",
+      createdAt: at,
+      status: "success",
+      signedAmount: salary,
+    });
+    s.notifications.unshift({
+      id: newId(),
+      message: `Salary of ${formatNairaSmart(salary)} received from ${employer}.`,
+      createdAt: at,
+    });
+
+    // Lower priority number runs first. Percentages use the original salary.
+    // A rule that can't be fully funded is skipped, never partially paid.
+    const rules = s.rules.filter((r) => r.status === "active").sort((a, b) => a.priority - b.priority);
+    const wallets = allWallets(s);
+    const beneficiaries = allBeneficiaries(s);
+    const skipped = [];
+    let count = 0;
+
+    for (const rule of rules) {
+      const amt = amountOf(rule, salary);
+      const dest = (rule.destinationType === "wallet" ? wallets : beneficiaries).find(
+        (d) => d.id === rule.destinationId
+      );
+      if (!dest || dest.status === "paused" || amt <= 0 || amt > available) {
+        skipped.push(rule.name);
+        continue;
+      }
+      available -= amt;
+      count += 1;
+
+      const isWallet = rule.destinationType === "wallet";
+      const label = isWallet ? `${dest.name} Wallet` : dest.accountName ?? dest.name;
+      if (isWallet) s.balances[dest.id] = (s.balances[dest.id] || 0) + amt;
+
+      s.transactions.unshift({
+        id: newId(),
+        reference: makeReference(at),
+        type: rule.destinationType,
+        movement: "allocated",
+        ruleId: rule.id,
+        destinationId: dest.id,
+        destinationName: label,
+        category: catOf(dest) || "Other",
+        createdAt: at,
+        status: "success",
+        signedAmount: -amt, // negative = money leaving the salary account
+      });
+      s.notifications.unshift({
+        id: newId(),
+        message: `Split ${formatNairaSmart(amt)} to ${label}.`,
+        createdAt: at,
+      });
+    }
+
+    s.salaryBalance = available;
+    s.transactions = s.transactions.slice(0, 200);
+    s.notifications = s.notifications.slice(0, 10);
+    writeStore(s);
+    return { credited: salary, splits: count, skipped, balance: available };
+  },
+
+  /* ---------- dashboard (computed from what's stored) ---------- */
+  summary: () => {
+    const s = read();
+    const salary = s.income?.monthlyAmount ?? 0;
+    const wallets = allWallets(s);
+    const active = s.rules.filter((r) => r.status === "active");
+    const toWallets = sumRules(active.filter((r) => r.destinationType === "wallet"), salary);
+    const toBeneficiaries = sumRules(active.filter((r) => r.destinationType === "beneficiary"), salary);
+    const allocated = toWallets + toBeneficiaries;
+    const remaining = Math.max(salary - allocated, 0);
+
+    return {
+      balance: s.salaryBalance,
+      splitAllocation: {
+        total: allocated,
+        rules: active.length,
+        percentOfSalary: salary ? Math.round((allocated / salary) * 100) : null,
+      },
+      totalInWallets: {
+        total: wallets.reduce((t, w) => t + (Number(w.balance) || 0), 0),
+        active: wallets.length,
+        targets: wallets.filter((w) => w.targetAmount).length,
+      },
+      nextSplitRun: {
+        date: s.income?.paydayDay ? nextPayday(s.income.paydayDay) : null,
+        fundStatus: s.salaryBalance > 0 ? "available" : "unavailable",
+      },
+      partition: {
+        salary,
+        remaining,
+        percentLeft: salary ? Math.round((remaining / salary) * 100) : null,
+        wallets: toWallets,
+        beneficiaries: toBeneficiaries,
+      },
+    };
+  },
+
+  // Monthly buckets for the last 9 months, or daily buckets when a from/to range is sent.
+  cashFlow: (params) => {
+    const txs = read().transactions.filter(
+      (t) => (t.type === "wallet" || t.type === "beneficiary") && t.movement !== "moved"
+    );
+    const buckets = [];
+    let keyOf;
+
+    if (params?.from && params?.to) {
+      const end = new Date(`${params.to}T00:00:00`);
+      for (let d = new Date(`${params.from}T00:00:00`); d <= end; d.setDate(d.getDate() + 1)) {
+        buckets.push(d.toLocaleDateString("en-CA"));
+      }
+      keyOf = (t) => new Date(t.createdAt).toLocaleDateString("en-CA");
+    } else {
+      for (let i = 8; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(1);
+        d.setMonth(d.getMonth() - i);
+        buckets.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+      }
+      keyOf = (t) => {
+        const d = new Date(t.createdAt);
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+      };
+    }
+
+    return {
+      buckets: buckets.map((key) => {
+        const mine = txs.filter((t) => keyOf(t) === key);
+        const sum = (type) => sumAbs(mine.filter((t) => t.type === type));
+        return { label: key, date: key, wallets: sum("wallet"), beneficiaries: sum("beneficiary") };
+      }),
+    };
+  },
+
+  /* ---------- profile & settings ---------- */
+  profile: () => {
+    const s = read();
+    const u = getUser("user") ?? {};
+    const p = s.profile ?? {};
+    return {
+      user: {
+        id: u.id,
+        firstName: p.firstName ?? u.firstName ?? "",
+        lastName: p.lastName ?? u.lastName ?? "",
+        email: u.email ?? "",
+        phoneNumber: p.phoneNumber ?? s.kyc?.phoneNumber ?? "",
+        createdAt: u.createdAt ?? null,
+      },
+      accountId: u.accountId ?? null,
+      tier: s.kyc?.approved ? "Tier 2" : "Tier 1",
+      profileImageUrl: p.avatar ?? null,
+    };
+  },
+
+  updateProfile: (p) => {
+    const s = read();
+    s.profile = { ...s.profile };
+    ["firstName", "lastName", "phoneNumber"].forEach((k) => {
+      if (p[k] !== undefined) s.profile[k] = p[k];
+    });
+    writeStore(s);
+    return localApi.profile();
+  },
+
+  getPrefs: () => mergePrefs(defaultPrefs(), read().prefs),
+
+  savePrefs: (patch) => {
+    const s = read();
+    s.prefs = mergePrefs(mergePrefs(defaultPrefs(), s.prefs), patch);
+    writeStore(s);
+    return s.prefs;
+  },
+
+  saveAvatar: async (file) => {
+    const url = await fileToDataUrl(file);
+    const s = read();
+    s.profile = { ...s.profile, avatar: url };
+    writeStore(s);
+    return { profileImageUrl: url };
+  },
+
+  removeAvatar: () => {
+    const s = read();
+    s.profile = { ...s.profile };
+    delete s.profile.avatar;
+    writeStore(s);
+    return { profileImageUrl: null };
+  },
+
+  salaryAccount: () => ({ status: "not_issued", balance: read().salaryBalance, accountNumbers: [] }),
+
+  transactions: (params = {}) => {
+    let rows = read().transactions;
+    if (params.type && params.type !== "all") rows = rows.filter((t) => t.type === params.type);
+    return paginate(searchRows(rows, params.search), params);
+  },
+
+  transaction: (id) => {
+    const t = read().transactions.find((x) => x.id === id);
+    if (!t) throw localError(404, "TRANSACTION_NOT_FOUND", "Transaction not found");
+    return t;
+  },
+
+  notifications: (params = {}) => ({ notifications: read().notifications.slice(0, params.limit ?? 5) }),
+
+  exportCsv: () => {
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = read().transactions.map((t) =>
+      [new Date(t.createdAt).toISOString(), t.destinationName, t.category, t.status, t.signedAmount / 100]
+        .map(esc)
+        .join(",")
+    );
+    return new Blob([["Date,Description,Category,Status,Amount (NGN)", ...lines].join("\n")], { type: "text/csv" });
+  },
+};
+
+===== src\utils\localStore.js =====
+
+import { getUser } from "./authStorage";
+import { DEV_SKIP, isKycApproved, isKycBlocked } from "./kycGate";
+
+export const LOCAL_ENABLED = DEV_SKIP;
+
+// One store per signed-in user, so two accounts on one browser don't mix.
+const userId = () => {
+  const u = getUser("user");
+  return u?.id ?? u?.email ?? "guest";
+};
+const dataKey = () => `paysplit_local_${userId()}`;
+const modeKey = () => `paysplit_demo_${userId()}`;
+
+const empty = () => ({ income: null, wallets: [], beneficiaries: [], rules: [], kyc: {} });
+
+export function localError(status, code, message) {
+  const e = new Error(message);
+  e.response = { status, data: { code, message } }; // same shape the components already read
+  return e;
+}
+
+export function readStore() {
+  try {
+    return { ...empty(), ...JSON.parse(localStorage.getItem(dataKey())) };
+  } catch {
+    return empty();
+  }
+}
+
+export function writeStore(data) {
+  try {
+    localStorage.setItem(dataKey(), JSON.stringify(data));
+  } catch {
+    throw localError(507, "LOCAL_STORAGE_FULL", "Couldn't save on this device. Free up browser storage and try again.");
+  }
+}
+
+// Remember lists the API returned (categories, banks) so local records can use their ids.
+export function remember(name, list) {
+  try {
+    localStorage.setItem(`paysplit_cache_${name}`, JSON.stringify(list));
+  } catch {
+    /* cache only, safe to ignore */
+  }
+}
+export function recall(name) {
+  try {
+    return JSON.parse(localStorage.getItem(`paysplit_cache_${name}`)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/* ---------- demo mode ---------- */
+export const isDemo = () => LOCAL_ENABLED && localStorage.getItem(modeKey()) === "1";
+
+function setDemo(on) {
+  if (on) localStorage.setItem(modeKey(), "1");
+  else localStorage.removeItem(modeKey());
+}
+
+// Call with the SERVER's /kyc/status response. Approved -> back to the real API.
+export function syncDemoMode(serverKycStatus) {
+  if (!LOCAL_ENABLED) return;
+  const approved = isKycApproved(serverKycStatus);
+  if (approved === true) setDemo(false);
+  else if (approved === false) setDemo(true);
+}
+
+/* ---------- fallback rules ---------- */
+const networkDown = (e) => e.isAxiosError && !e.response;
+
+// Setup, wallets, beneficiaries, rules, dashboard.
+const shouldFallback = (e) => networkDown(e) || e.response?.status >= 500 || isKycBlocked(e);
+
+// KYC calls are wider: also provider refusals, step-order conflicts and attempt limits.
+export const kycFallback = (e) =>
+  networkDown(e) || e.response?.status >= 500 || [403, 409, 422, 429].includes(e.response?.status);
+
+export async function withFallback(apiCall, localCall) {
+  console.log("withFallback → enabled:", LOCAL_ENABLED, "demo:", isDemo()); // probe, remove later
+  if (!LOCAL_ENABLED) return apiCall();
+  if (isDemo()) return localCall();
+  try {
+    return await apiCall();
+  } catch (e) {
+    console.log("withFallback caught:", e.response?.status, e.response?.data, "fallback?", shouldFallback(e)); // probe
+    if (!shouldFallback(e)) throw e; // real errors (name taken, bad input, 401) still reach the UI
+    if (isKycBlocked(e)) setDemo(true);
+    return localCall();
+  }
+}
+
+// KYC always tries the API first, even in demo mode, so real verification works the moment it can.
+export async function withKycFallback(apiCall, localCall) {
+  if (!LOCAL_ENABLED) return apiCall();
+  try {
+    return await apiCall();
+  } catch (e) {
+    if (!kycFallback(e)) throw e;
+    setDemo(true);
+    return localCall();
+  }
+}
+
+===== src\utils\localData.js =====
+
+export const CATEGORIES = [
+  { id: "savings", name: "Savings", slug: "savings" },
+  { id: "emergency", name: "Emergency", slug: "emergency" },
+  { id: "rent", name: "Rent", slug: "rent" },
+  { id: "bills", name: "Bills", slug: "bills" },
+  { id: "education", name: "Education", slug: "education" },
+  { id: "travel", name: "Travel", slug: "travel" },
+  { id: "investment", name: "Investment", slug: "investment" },
+  { id: "other", name: "Other", slug: "other" },
+];
+
+// Same six countries your Swagger returned.
+export const COUNTRIES = [
+  { code: "NG", name: "Nigeria", dialCode: "+234", currency: "NGN", region: "nigeria", methods: ["bvn", "nin"] },
+  { code: "GH", name: "Ghana", dialCode: "+233", currency: "GHS", region: "international", methods: ["passport", "drivers_license"] },
+  { code: "KE", name: "Kenya", dialCode: "+254", currency: "KES", region: "international", methods: ["passport", "drivers_license"] },
+  { code: "ZA", name: "South Africa", dialCode: "+27", currency: "ZAR", region: "international", methods: ["passport", "drivers_license"] },
+  { code: "GB", name: "United Kingdom", dialCode: "+44", currency: "GBP", region: "international", methods: ["passport", "drivers_license"] },
+  { code: "US", name: "United States", dialCode: "+1", currency: "USD", region: "international", methods: ["passport", "drivers_license"] },
+];
+
+// Illustrative list used only in demo mode.
+export const BANKS = [
+  { code: "044", name: "Access Bank" },
+  { code: "011", name: "First Bank of Nigeria" },
+  { code: "058", name: "Guaranty Trust Bank" },
+  { code: "057", name: "Zenith Bank" },
+  { code: "033", name: "United Bank for Africa" },
+  { code: "070", name: "Fidelity Bank" },
+  { code: "221", name: "Stanbic IBTC Bank" },
+  { code: "232", name: "Sterling Bank" },
+  { code: "035", name: "Wema Bank" },
+  { code: "032", name: "Union Bank" },
+  { code: "214", name: "FCMB" },
+  { code: "50211", name: "Kuda Microfinance Bank" },
+  { code: "999992", name: "OPay" },
+  { code: "999991", name: "PalmPay" },
+  { code: "50515", name: "Moniepoint MFB" },
+];
+
+===== src\services\userService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { withFallback } from "../utils/localStore";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+const multipart = { headers: { "Content-Type": "multipart/form-data" } };
+
+export const userService = {
+  profile: () => withFallback(async () => unwrap(await api.get("/users/me/profile")), () => localApi.profile()),
+
+  // Only send the fields that changed. Names are locked once KYC is approved.
+  update: (payload) =>
+    withFallback(async () => unwrap(await api.patch("/users/me", payload)), () => localApi.updateProfile(payload)),
+
+  getPrefs: () =>
+    withFallback(async () => unwrap(await api.get("/users/me/notification-preferences")), () => localApi.getPrefs()),
+
+  // Partial update: { email: { salaryReceived: false } }
+  savePrefs: (patch) =>
+    withFallback(
+      async () => unwrap(await api.put("/users/me/notification-preferences", patch)),
+      () => localApi.savePrefs(patch)
+    ),
+
+  uploadImage: (file) =>
+    withFallback(
+      async () => {
+        const form = new FormData();
+        form.append("image", file);
+        return unwrap(await api.put("/users/me/profile-image", form, multipart));
+      },
+      () => localApi.saveAvatar(file)
+    ),
+
+  removeImage: () =>
+    withFallback(async () => unwrap(await api.delete("/users/me/profile-image")), () => localApi.removeAvatar()),
+};
+
+===== src\services\walletService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { remember, withFallback } from "../utils/localStore";
+import asList from "../utils/asList";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const walletService = {
+  list: () =>
+    withFallback(
+      async () => {
+        const data = unwrap(await api.get("/wallets"));
+        remember("wallets", asList(data));
+        return data;
+      },
+      () => localApi.listWallets()
+    ),
+
+  create: (payload) =>
+    withFallback(async () => unwrap(await api.post("/wallets", payload)), () => localApi.createWallet(payload)),
+};
+
+===== src\services\beneficiaryService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { remember, withFallback } from "../utils/localStore";
+import asList from "../utils/asList";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const beneficiaryService = {
+  getBanks: () =>
+    withFallback(
+      async () => {
+        const data = unwrap(await api.get("/banks"));
+        remember("banks", asList(data));
+        return data;
+      },
+      () => localApi.banks()
+    ),
+
+  resolve: (payload) =>
+    withFallback(
+      async () => unwrap(await api.post("/beneficiaries/resolve", payload)),
+      () => localApi.resolveAccount(payload)
+    ),
+
+  // Un-paged list used by dropdowns. No params on purpose (see walletService.list).
+  list: () =>
+    withFallback(
+      async () => {
+        const data = unwrap(await api.get("/beneficiaries"));
+        remember("beneficiaries", asList(data));
+        return data;
+      },
+      () => localApi.listBeneficiaries()
+    ),
+
+  // Paged and filtered list for the Destinations table.
+  page: (params) =>
+    withFallback(
+      async () => unwrap(await api.get("/beneficiaries", { params })),
+      () => localApi.listBeneficiaries(params)
+    ),
+
+  get: (id) =>
+    withFallback(async () => unwrap(await api.get(`/beneficiaries/${id}`)), () => localApi.getBeneficiary(id)),
+
+  create: (payload) =>
+    withFallback(
+      async () => unwrap(await api.post("/beneficiaries", payload)),
+      () => localApi.createBeneficiary(payload)
+    ),
+
+  update: (id, payload) =>
+    withFallback(
+      async () => unwrap(await api.patch(`/beneficiaries/${id}`, payload)),
+      () => localApi.updateBeneficiary(id, payload)
+    ),
+
+  remove: (id) =>
+    withFallback(
+      async () => unwrap(await api.delete(`/beneficiaries/${id}`)),
+      () => localApi.deleteBeneficiary(id)
+    ),
+
+  transactions: (id, params) =>
+    withFallback(
+      async () => unwrap(await api.get(`/beneficiaries/${id}/transactions`, { params })),
+      () => localApi.beneficiaryTransactions(id, params)
+    ),
+};
+
+===== src\services\splitRuleService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { withFallback } from "../utils/localStore";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const splitRuleService = {
+  summary: () =>
+    withFallback(async () => unwrap(await api.get("/split-rules/summary")), () => localApi.ruleSummary()),
+
+  // Paged and filtered list for the table.
+  page: (params) =>
+    withFallback(
+      async () => unwrap(await api.get("/split-rules", { params })),
+      () => localApi.listRules(params)
+    ),
+
+  list: () => withFallback(async () => unwrap(await api.get("/split-rules")), () => localApi.listRules()),
+
+  create: (payload) =>
+    withFallback(async () => unwrap(await api.post("/split-rules", payload)), () => localApi.createRule(payload)),
+
+  // Send method and value together when changing the allocation.
+  update: (id, payload) =>
+    withFallback(
+      async () => unwrap(await api.patch(`/split-rules/${id}`, payload)),
+      () => localApi.updateRule(id, payload)
+    ),
+
+  remove: (id) =>
+    withFallback(async () => unwrap(await api.delete(`/split-rules/${id}`)), () => localApi.deleteRule(id)),
+};
+
+===== src\services\transactionService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { withFallback } from "../utils/localStore";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const transactionService = {
+  list: (params) =>
+    withFallback(
+      async () => unwrap(await api.get("/transactions", { params })),
+      () => localApi.transactions(params)
+    ),
+
+  get: (id) =>
+    withFallback(
+      async () => unwrap(await api.get(`/transactions/${id}`)),
+      () => localApi.transaction(id)
+    ),
+
+  exportCsv: (params) =>
+    withFallback(
+      async () => (await api.get("/transactions/export", { params, responseType: "blob" })).data,
+      () => localApi.exportCsv()
+    ),
+};
+
+===== src\services\dashboardService.js =====
+
+import api from "./api";
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const dashboardService = {
+  summary: async () => unwrap(await api.get("/dashboard/summary")),
+  cashFlow: async (params) => unwrap(await api.get("/dashboard/cash-flow", { params })),
+};
+
+===== src\services\salaryAccountService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { withFallback } from "../utils/localStore";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const salaryAccountService = {
+  get: () => withFallback(async () => unwrap(await api.get("/salary-account")), () => localApi.salaryAccount()),
+
+  // Dev/QA endpoint on the real API; falls back to a local simulation.
+  simulateCredit: (payload) =>
+    withFallback(
+      async () => unwrap(await api.post("/salary-account/simulate-credit", payload)),
+      () => localApi.simulateCredit(payload)
+    ),
+};
+
+===== src\services\setupService.js =====
+
+import api from "./api";
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const setupService = {
+  getProgress: async () => unwrap(await api.get("/setup/progress")),
+  getIncome: async () => unwrap(await api.get("/setup/income")),
+  saveIncome: async (payload) => unwrap(await api.put("/setup/income", payload)),
+  getCategories: async () => unwrap(await api.get("/categories")),
+};
+
+===== src\services\kycService.js =====
+
+import api from "./api";
+import { localApi } from "./localApi";
+import { isKycApproved } from "../utils/kycGate";
+import { LOCAL_ENABLED, kycFallback, syncDemoMode, withKycFallback } from "../utils/localStore";
+
+const unwrap = (res) => res.data?.data ?? res.data;
+const multipart = { headers: { "Content-Type": "multipart/form-data" } };
+
+export const kycService = {
+  getCountries: () =>
+    withKycFallback(async () => unwrap(await api.get("/kyc/countries")), () => localApi.countries()),
+
+  // The server decides whether we're in demo mode. This is the one place that syncs it.
+  getStatus: async () => {
+    if (!LOCAL_ENABLED) return unwrap(await api.get("/kyc/status"));
+
+    let server = null;
+    try {
+      server = unwrap(await api.get("/kyc/status"));
+    } catch (e) {
+      if (!kycFallback(e)) throw e;
+    }
+
+    if (server) {
+      syncDemoMode(server);
+      if (isKycApproved(server) === true) return server;
+      if (!localApi.hasKycProgress()) return server; // nothing local, so trust the server's progress
+    }
+    return localApi.kycStatus();
+  },
+
+  updateProfile: (payload) =>
+    withKycFallback(async () => unwrap(await api.put("/kyc/profile", payload)), () => localApi.saveKycProfile(payload)),
+
+  verifyNigeria: (payload) =>
+    withKycFallback(
+      async () => unwrap(await api.post("/kyc/identity/nigeria", payload)),
+      () => localApi.saveKycIdentity(payload.method.toUpperCase())
+    ),
+
+  verifyInternational: ({ documentType, front, back }) =>
+    withKycFallback(
+      async () => {
+        const form = new FormData();
+        form.append("documentType", documentType);
+        form.append("front", front);
+        if (back) form.append("back", back);
+        return unwrap(await api.post("/kyc/identity/international", form, multipart));
+      },
+      () => localApi.saveKycIdentity(documentType === "passport" ? "passport" : "driver's license")
+    ),
+
+  verifyLiveness: (selfie) =>
+    withKycFallback(
+      async () => {
+        const form = new FormData();
+        form.append("selfie", selfie, "selfie.jpg");
+        return unwrap(await api.post("/kyc/liveness", form, multipart));
+      },
+      () => localApi.approveKycLiveness()
+    ),
+};
+
+===== src\services\notificationService.js =====
+
+import api from "./api";
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const notificationService = {
+  list: async (params) => unwrap(await api.get("/notifications", { params })),
+};
+
+===== src\utils\kycGate.js =====
+
+export const DEV_SKIP = import.meta.env.VITE_KYC_DEV_SKIP === "true";
+
+// true / false when we can tell, null when the status shape is unrecognised.
+export function isKycApproved(status) {
+  if (!status) return null;
+  const v = String(status.status ?? status.kycStatus ?? status.overallStatus ?? status.state ?? "").toLowerCase();
+  if (v) return ["approved", "verified", "completed", "complete"].includes(v);
+  if (typeof status.approved === "boolean") return status.approved;
+  if (typeof status.isApproved === "boolean") return status.isApproved;
+  return null;
+}
+
+// Errors that mention KYC but are NOT "you must finish KYC" refusals.
+const NOT_KYC = new Set(["NAME_LOCKED", "INVALID_PHONE", "INVALID_CURRENT_PASSWORD", "PASSWORD_UNCHANGED"]);
+
+// Did the server refuse because KYC isn't approved?
+export function isKycBlocked(error) {
+  const status = error.response?.status;
+  const data = error.response?.data;
+  if (NOT_KYC.has(String(data?.code ?? "").toUpperCase())) return false;
+  const body = JSON.stringify(data ?? "").toLowerCase();
+  return (
+    status === 403 ||
+    body.includes("kyc") ||
+    body.includes("identity verification") ||
+    body.includes("verification required")
+  );
+}
+
+// Kept so existing imports keep working. Fallback now lives in the services.
+export const tryKycSkip = () => false;
+
+===== src\pages\auth\Register.jsx =====
+
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import Modal from "../../components/common/Modal";
+import Button from "../../components/common/Button";
+import Input from "../../components/forms/Input";
+import VerifyEmailStep from "../../components/auth/VerifyEmailStep";
+import SetPasswordStep from "../../components/auth/SetPasswordStep";
+import WelcomeStep from "../../components/auth/WelcomeStep";
+import { authService } from "../../services/authService";
+import { saveSession } from "../../utils/authStorage";
+import getErrorMessage from "../../utils/getErrorMessage";
+import { signupSchema } from "../../utils/validation";
+
+function DetailsStep({ onSuccess, onClose }) {
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(signupSchema),
+    defaultValues: { firstName: "", lastName: "", email: "" },
+  });
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: authService.signup,
+    onSuccess: (_data, variables) => {
+      toast.success("Verification code sent to your email");
+      onSuccess(variables);
+    },
+    onError: (error) => {
+      if (error.response?.status === 409) {
+        setError("email", { message: "An account with this email already exists" });
+      } else {
+        toast.error(getErrorMessage(error));
+      }
+    },
+  });
+
+  return (
+    <Modal title="Create an account" subtitle="Enter your email to create account" onClose={onClose}>
+      <form onSubmit={handleSubmit((v) => mutate(v))} noValidate>
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="First Name"
+              placeholder="Enter first name"
+              autoComplete="given-name"
+              error={errors.firstName?.message}
+              {...register("firstName")}
+            />
+            <Input
+              label="Last Name"
+              placeholder="Enter last name"
+              autoComplete="family-name"
+              error={errors.lastName?.message}
+              {...register("lastName")}
+            />
+          </div>
+          <Input
+            label="Email address"
+            type="email"
+            placeholder="Enter your email"
+            autoComplete="email"
+            error={errors.email?.message}
+            {...register("email")}
+          />
+        </div>
+
+        <div className="-mx-5 mt-5 border-t border-line px-5 pt-5 sm:-mx-6 sm:px-6">
+          <Button type="submit" loading={isPending}>
+            Confirm
+          </Button>
+          <p className="mt-3 text-center text-sm text-muted">
+            Already have an account?{" "}
+            <Link to="/login" className="font-medium text-brand-500 underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function Register() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Login sends users with an unfinished signup straight to the code step.
+  const resume = location.state?.step === "verify" && location.state?.email;
+
+  const [step, setStep] = useState(resume ? "verify" : "details");
+  const [account, setAccount] = useState({
+    firstName: "",
+    email: resume ? location.state.email : "",
+  });
+  const [setupToken, setSetupToken] = useState(null);
+  const [welcomeName, setWelcomeName] = useState("");
+
+  const close = () => navigate("/");
+
+  if (step === "details") {
+    return (
+      <DetailsStep
+        onClose={close}
+        onSuccess={(values) => {
+          setAccount({ firstName: values.firstName, email: values.email });
+          setStep("verify");
+        }}
+      />
+    );
+  }
+
+  if (step === "verify") {
+    return (
+      <VerifyEmailStep
+        email={account.email}
+        onClose={close}
+        onVerified={(token) => {
+          setSetupToken(token);
+          setStep("password");
+        }}
+      />
+    );
+  }
+
+  if (step === "password") {
+    return (
+      <SetPasswordStep
+        setupToken={setupToken}
+        onClose={close}
+        onExpired={() => setStep("verify")}
+        onDone={(data) => {
+          const token = data.accessToken ?? data.token;
+          saveSession({ role: "user", token, user: data.user, remember: false });
+          setWelcomeName(data.user?.firstName ?? account.firstName);
+          setStep("welcome");
+        }}
+      />
+    );
+  }
+
+  return (
+    <WelcomeStep
+      firstName={welcomeName}
+      onDashboard={() => navigate("/dashboard")}
+      // TODO: point this at the KYC route once we build it.
+      onKyc={() => navigate("/kyc")}
+    />
+  );
+}
+
+===== src\pages\user\Kyc.jsx =====
+
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+
+import PageContainer from "../../components/common/PageContainer";
+import KycSidebar from "../../components/kyc/KycSidebar";
+import ProfileStep from "../../components/kyc/ProfileStep";
+import IdentityStep from "../../components/kyc/IdentityStep";
+import LivenessStep from "../../components/kyc/LivenessStep";
+import ApprovedModal from "../../components/kyc/ApprovedModal";
+import { kycService } from "../../services/kycService";
+import { isKycApproved } from "../../utils/kycGate";
+
+// Turn the server's `currentStep` into 0 / 1 / 2 (a step name or a 1-based number).
+function resolveStep(status) {
+  const cs = status?.currentStep;
+  if (typeof cs === "number") return Math.min(Math.max(cs - 1, 0), 2);
+  const s = String(cs ?? "").toLowerCase();
+  if (s.includes("live") || s.includes("selfie") || s.includes("bio")) return 2;
+  if (s.includes("ident")) return 1;
+  return 0;
+}
+
+export default function Kyc() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [step, setStep] = useState(null);
+  const [region, setRegion] = useState("nigeria");
+  const [idLabel, setIdLabel] = useState("identity");
+  const [approved, setApproved] = useState(false);
+
+  const status = useQuery({ queryKey: ["kyc-status"], queryFn: kycService.getStatus, retry: false });
+
+  // Open at the step the user reached, or straight to "approved" if KYC is done.
+  useEffect(() => {
+    if (step !== null) return;
+    if (status.isSuccess) {
+      if (isKycApproved(status.data) === true) {
+        setStep(2);
+        setApproved(true);
+      } else {
+        setStep(resolveStep(status.data));
+      }
+    } else if (status.isError) {
+      setStep(0);
+    }
+  }, [status.isSuccess, status.isError, status.data, step]);
+
+  if (step === null) {
+    return (
+      <PageContainer>
+        <div className="flex justify-center py-32 text-brand-500">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+      </PageContainer>
+    );
+  }
+
+  return (
+    <PageContainer>
+      <h1 className="text-2xl text-ink">Complete KYC</h1>
+      <p className="mt-2 text-sm text-muted">
+        <Link to="/dashboard" className="text-brand-500 hover:underline">
+          Dashboard
+        </Link>{" "}
+        <span className="mx-1">/</span> Onboarding
+      </p>
+
+      <div className="mt-6 rounded-[28px] border border-line bg-white p-3 sm:p-4">
+        <div className="grid gap-4 lg:grid-cols-[1fr_1.75fr]">
+          <KycSidebar current={step} />
+
+          <div className="rounded-3xl border border-line bg-slate-50 p-2">
+            <div className="flex items-center justify-between px-4 py-3 text-sm">
+              <button
+                type="button"
+                onClick={() => setStep((s) => Math.max(s - 1, 0))}
+                disabled={step === 0}
+                className="flex items-center gap-1.5 text-ink disabled:text-slate-400"
+              >
+                <ChevronLeft className="h-4 w-4" /> Previous
+              </button>
+              <Link to="/dashboard" className="flex items-center gap-1 text-brand-500 hover:underline">
+                Skip step <ChevronRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="flex min-h-[560px] flex-col rounded-2xl border border-line bg-white p-6 sm:p-10 lg:min-h-[690px]">
+              {step === 0 && (
+                <ProfileStep
+                  onDone={({ region }) => {
+                    setRegion(region);
+                    setStep(1);
+                  }}
+                />
+              )}
+              {step === 1 && (
+                <IdentityStep
+                  defaultRegion={region}
+                  onVerified={({ label }) => {
+                    setIdLabel(label);
+                    setStep(2);
+                  }}
+                />
+              )}
+              {step === 2 && !approved && (
+                <LivenessStep
+                  onApproved={() => {
+                    queryClient.invalidateQueries({ queryKey: ["kyc-status"] });
+                    setApproved(true);
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {approved && <ApprovedModal idLabel={idLabel} onContinue={() => navigate("/dashboard/setup")} />}
+    </PageContainer>
+  );
+}
+
+===== src\components\kyc\IdentityStep.jsx =====
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import StepShell from "./StepShell";
+import FileDropzone from "./FileDropzone";
+import Button from "../common/Button";
+import Input from "../forms/Input";
+import { kycService } from "../../services/kycService";
+import getErrorMessage from "../../utils/getErrorMessage";
+import { nigeriaIdSchema } from "../../utils/validation";
+
+const MAX_BYTES = 2 * 1024 * 1024;
+
+function checkFile(file) {
+  if (!["image/png", "image/jpeg"].includes(file.type)) return "Use a PNG or JPG image";
+  if (file.size > MAX_BYTES) return "File must be 2MB or smaller";
+  return "";
+}
+
+function RegionCard({ selected, title, caption, onClick }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onClick}
+      className={`flex items-start justify-between rounded-xl border px-3.5 py-3 text-left transition-colors ${
+        selected ? "border-ink ring-1 ring-ink" : "border-line"
+      }`}
+    >
+      <span>
+        <span className="block text-sm font-medium text-ink">{title}</span>
+        <span className="block text-xs text-muted">{caption}</span>
+      </span>
+      <span
+        className={`mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border ${
+          selected ? "border-ink" : "border-line"
+        }`}
+      >
+        {selected && <span className="h-2.5 w-2.5 rounded-full bg-ink" />}
+      </span>
+    </button>
+  );
+}
+
+function Segmented({ options, value, onChange }) {
+  return (
+    <div role="tablist" className="inline-flex rounded-xl bg-slate-100 p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-lg px-3.5 py-2 text-sm transition-colors ${
+            value === o.value ? "bg-white font-medium text-ink shadow-sm" : "text-slate-500"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function NigeriaForm({ onVerified }) {
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    setError,
+    clearErrors,
+    watch,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(nigeriaIdSchema),
+    defaultValues: { method: "bvn", idNumber: "" },
+  });
+  const method = watch("method");
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: kycService.verifyNigeria,
+    onSuccess: (_data, vars) => onVerified({ label: vars.method.toUpperCase() }),
+    onError: (error) => setError("idNumber", { message: getErrorMessage(error) }),
+  });
+
+  return (
+    <form onSubmit={handleSubmit((v) => mutate(v))} noValidate className="mt-6 flex flex-1 flex-col">
+      <p className="mb-2 text-xs font-medium text-ink">Select Identity Verification Method *</p>
+      <Segmented
+        value={method}
+        onChange={(v) => {
+          setValue("method", v);
+          clearErrors("idNumber");
+        }}
+        options={[
+          { value: "bvn", label: "Bank Verification Number (BVN)" },
+          { value: "nin", label: "National ID (NIN)" },
+        ]}
+      />
+
+      <div className="mt-3">
+        <Input
+          type="text"
+          inputMode="numeric"
+          maxLength={11}
+          placeholder="e.g., 22234918239"
+          autoComplete="off"
+          aria-label={method === "bvn" ? "BVN" : "NIN"}
+          error={errors.idNumber?.message}
+          className="h-[60px]"
+          {...register("idNumber")}
+        />
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          {method === "bvn" && "Dial *565*0# on your registered mobile number to check BVN. "}
+          Your identifier is strictly encrypted and transmitted via secure TLS to the approved
+          verification provider. It is never logged in plaintext.
+        </p>
+      </div>
+
+      <div className="mt-auto pt-8">
+        <Button type="submit" className="h-[60px]" loading={isPending}>
+          Verify {method.toUpperCase()}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function InternationalForm({ onVerified }) {
+  const [docType, setDocType] = useState("passport");
+  const [front, setFront] = useState(null);
+  const [back, setBack] = useState(null);
+  const [frontError, setFrontError] = useState("");
+  const [backError, setBackError] = useState("");
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: kycService.verifyInternational,
+    onSuccess: () => onVerified({ label: docType === "passport" ? "passport" : "driver's license" }),
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+
+  const pick = (setFile, setErr) => (file) => {
+    const msg = checkFile(file);
+    setErr(msg);
+    setFile(msg ? null : file);
+  };
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (!front) {
+      setFrontError("Upload the front of your document");
+      return;
+    }
+    mutate({ documentType: docType, front, back });
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-6 flex flex-1 flex-col">
+      <p className="mb-2 text-xs font-medium text-ink">Select Identity Verification Method *</p>
+      <Segmented
+        value={docType}
+        onChange={(v) => {
+          setDocType(v);
+          setBack(null);
+          setBackError("");
+        }}
+        options={[
+          { value: "passport", label: "Passport" },
+          { value: "drivers_license", label: "Driver's License" },
+        ]}
+      />
+
+      <div className="mt-3 space-y-4">
+        <FileDropzone
+          label={docType === "drivers_license" ? "Front of document" : undefined}
+          file={front}
+          onSelect={pick(setFront, setFrontError)}
+          error={frontError}
+        />
+        {docType === "drivers_license" && (
+          <FileDropzone
+            label="Back of document (if it has one)"
+            file={back}
+            onSelect={pick(setBack, setBackError)}
+            error={backError}
+          />
+        )}
+      </div>
+
+      <div className="mt-auto pt-8">
+        <Button type="submit" className="h-[60px]" loading={isPending}>
+          Submit for verification
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function IdentityStep({ onVerified, defaultRegion = "nigeria" }) {
+  const [region, setRegion] = useState(defaultRegion);
+
+  return (
+    <StepShell
+      title="Select Verification Region"
+      desc="Provide government identification credentials corresponding to your country."
+    >
+      <div role="radiogroup" className="grid gap-3 sm:grid-cols-2">
+        <RegionCard
+          selected={region === "nigeria"}
+          title="Nigeria Identity"
+          caption="BVN + NIN"
+          onClick={() => setRegion("nigeria")}
+        />
+        <RegionCard
+          selected={region === "international"}
+          title="International ID"
+          caption="Passport / Driver's License"
+          onClick={() => setRegion("international")}
+        />
+      </div>
+
+      {region === "nigeria" ? (
+        <NigeriaForm onVerified={onVerified} />
+      ) : (
+        <InternationalForm onVerified={onVerified} />
+      )}
+    </StepShell>
+  );
+}
+
+===== src\components\kyc\LivenessStep.jsx =====
+
+import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import StepShell from "./StepShell";
+import Button from "../common/Button";
+import { kycService } from "../../services/kycService";
+import getErrorMessage from "../../utils/getErrorMessage";
+
+export default function LivenessStep({ onApproved }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function start() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) videoRef.current.srcObject = stream;
+        setReady(true);
+      } catch {
+        setCameraError("We couldn't access your camera. Allow camera permission in your browser and refresh.");
+      }
+    }
+
+    start();
+    return () => {
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: kycService.verifyLiveness,
+    onSuccess: (data) => onApproved(data),
+    onError: (error) => toast.error(getErrorMessage(error)),
+  });
+
+  const takeShot = () => {
+    const video = videoRef.current;
+    if (!video?.videoWidth) return toast.error("Camera isn't ready yet. Try again.");
+
+    // Downscale so the JPEG stays well under the 2MB API limit.
+    const scale = Math.min(1, 960 / video.videoWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(
+      (blob) => (blob ? mutate(blob) : toast.error("Couldn't capture the photo. Try again.")),
+      "image/jpeg",
+      0.85
+    );
+  };
+
+  return (
+    <StepShell
+      title="Biometric Liveness Verification"
+      desc="Ensure you are in good lighting. Look directly into the camera frame."
+    >
+      <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl bg-slate-100 sm:aspect-[2/1]">
+        <video ref={videoRef} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="aspect-square h-[80%] rounded-full border-4 border-green-600 shadow-[0_0_0_999px_rgba(255,255,255,0.7)]" />
+        </div>
+        {cameraError && (
+          <p className="absolute inset-0 flex items-center justify-center bg-white/90 p-6 text-center text-sm text-red-600">
+            {cameraError}
+          </p>
+        )}
+      </div>
+      <p className="mt-3 text-center text-sm text-ink">Position your face inside the oval</p>
+
+      <div className="mt-auto pt-8">
+        <Button className="h-[60px]" onClick={takeShot} loading={isPending} disabled={!ready}>
+          Take shot
+        </Button>
+      </div>
+    </StepShell>
+  );
+}
+
+===== src\components\kyc\ProfileStep.jsx =====
+
+import { useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import StepShell from "./StepShell";
+import Button from "../common/Button";
+import Select from "../forms/Select";
+import { kycService } from "../../services/kycService";
+import getErrorMessage from "../../utils/getErrorMessage";
+import { profileSchema } from "../../utils/validation";
+
+export default function ProfileStep({ onDone }) {
+  const { data: countries = [], isLoading, isError } = useQuery({
+    queryKey: ["kyc-countries"],
+    queryFn: kycService.getCountries,
+    staleTime: Infinity,
+  });
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    setError,
+    watch,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(profileSchema),
+    defaultValues: { country: "", phone: "" },
+  });
+
+  const countryCode = watch("country");
+  const selected = countries.find((c) => c.code === countryCode);
+
+  // Preselect Nigeria once the list arrives.
+  useEffect(() => {
+    if (countries.length && !countryCode) {
+      setValue("country", (countries.find((c) => c.code === "NG") ?? countries[0]).code);
+    }
+  }, [countries, countryCode, setValue]);
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: kycService.updateProfile,
+    onSuccess: () => onDone({ region: selected?.region ?? "nigeria" }),
+    onError: (error) => {
+      if (error.response?.status === 400) {
+        setError("phone", { message: getErrorMessage(error) });
+      } else {
+        toast.error(getErrorMessage(error));
+      }
+    },
+  });
+
+  const onSubmit = (v) => {
+    const dial = selected.dialCode.replace("+", "");
+    let digits = v.phone.replace(/\D/g, "");
+    if (digits.startsWith(dial)) digits = digits.slice(dial.length); // don't add the code twice
+    digits = digits.replace(/^0+/, "");
+    mutate({ countryCode: selected.code, phoneNumber: `+${dial}${digits}` });
+  };
+
+  return (
+    <StepShell
+      title="Profile Basics"
+      desc="Select your operating region and default currency for salary processing."
+    >
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-1 flex-col">
+        <div className="space-y-5">
+          <Select label="Country" error={errors.country?.message} disabled={isLoading} {...register("country")}>
+            {isLoading ? <option value="">Loading countries…</option> : <option value="">Select country</option>}
+            {countries.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          {isError && <p className="-mt-3 text-xs text-red-600">Couldn't load countries. Refresh to try again.</p>}
+
+          <div>
+            <label htmlFor="phone" className="mb-1.5 block text-xs font-medium text-ink">
+              Mobile Phone Number
+            </label>
+            <div
+              className={`flex h-12 overflow-hidden rounded-lg border bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 ${
+                errors.phone ? "border-red-500" : "border-line"
+              }`}
+            >
+              <span className="flex w-20 items-center justify-center border-r border-line text-sm text-ink">
+                {selected?.dialCode ?? "—"}
+              </span>
+              <input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                placeholder="803 456 7890"
+                className="min-w-0 flex-1 px-3.5 text-sm text-ink outline-none placeholder:text-slate-400"
+                {...register("phone")}
+              />
+            </div>
+            {errors.phone && <p className="mt-1 text-xs text-red-600">{errors.phone.message}</p>}
+          </div>
+        </div>
+
+        <div className="mt-auto pt-8">
+          <Button type="submit" className="h-[60px]" loading={isPending} disabled={!selected}>
+            Continue
+          </Button>
+        </div>
+      </form>
+    </StepShell>
+  );
+}

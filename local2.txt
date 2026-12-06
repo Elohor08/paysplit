@@ -1,0 +1,1280 @@
+﻿
+===== src\utils\adminData.js =====
+
+// Mock data for the admin UI. Replace with API calls later.
+
+export const ADMIN = { firstName: "Marcus", lastName: "Vance", role: "Super Admin" };
+
+export const naira = (n) => `₦${Number(n).toLocaleString("en-NG")}`;
+
+// kyc: "verified" | "pending" | "unverified"
+export const USERS = [
+  { id: "u1", name: "Samuel Osie", email: "samuelosie@company.com", country: "Nigeria", joined: "Nov 21, 2025", kyc: "verified", status: "Active" },
+  { id: "u2", name: "Amaka Eze", email: "amaka.eze@company.com", country: "Nigeria", joined: "Nov 20, 2025", kyc: "verified", status: "Active" },
+  { id: "u3", name: "Tunde Bakare", email: "tunde.bakare@company.com", country: "Nigeria", joined: "Nov 18, 2025", kyc: "verified", status: "Active" },
+  { id: "u4", name: "Chiamaka Obi", email: "chiamaka.obi@company.com", country: "Ghana", joined: "Nov 15, 2025", kyc: "verified", status: "Active" },
+  { id: "u5", name: "Ibrahim Musa", email: "ibrahim.musa@company.com", country: "Nigeria", joined: "Nov 12, 2025", kyc: "verified", status: "Active" },
+  { id: "u6", name: "Funmi Alade", email: "funmi.alade@company.com", country: "Nigeria", joined: "Nov 10, 2025", kyc: "pending", status: "Active" },
+  { id: "u7", name: "Kelechi Nwosu", email: "kelechi.nwosu@company.com", country: "Kenya", joined: "Nov 08, 2025", kyc: "unverified", status: "Active" },
+  { id: "u8", name: "Zainab Lawal", email: "zainab.lawal@company.com", country: "Nigeria", joined: "Nov 05, 2025", kyc: "unverified", status: "Active" },
+];
+
+export const userById = (id) => USERS.find((u) => u.id === id);
+
+export const PAYMENTS = [
+  { id: "p1", userId: "u1", payId: "pay-sal-8374", status: "Completed", amount: 850000 },
+  { id: "p2", userId: "u2", payId: "pay-sal-8375", status: "Completed", amount: 450000 },
+  { id: "p3", userId: "u3", payId: "pay-sal-8376", status: "Completed", amount: 620000 },
+  { id: "p4", userId: "u4", payId: "pay-sal-8377", status: "Completed", amount: 380000 },
+  { id: "p5", userId: "u5", payId: "pay-sal-8378", status: "Completed", amount: 750000 },
+  { id: "p6", userId: "u1", payId: "pay-sal-8379", status: "Completed", amount: 850000 },
+  { id: "p7", userId: "u2", payId: "pay-sal-8380", status: "Completed", amount: 450000 },
+];
+
+export const SALARY_PAID = { total: 55612500, employees: 7 };
+
+export function getUserStats() {
+  const total = USERS.length;
+  const verified = USERS.filter((u) => u.kyc === "verified").length;
+  const pending = USERS.filter((u) => u.kyc === "pending").length;
+  return { total, verified, pending, rate: total ? Math.round((verified / total) * 100) : 0 };
+}
+
+// Salary info per user id. Only verified users have a salary account.
+export const EMPLOYEE_PAY = {
+  u1: { bank: "Providus Bank / PaySplit", account: "******6373", currency: "NGN", totalPaid: 2850000, payDay: "28th", salary: 250000, paid: true },
+  u2: { bank: "Providus Bank / PaySplit", account: "******6373", currency: "NGN", totalPaid: 2850000, payDay: "28th", salary: 450000, paid: false },
+  u3: { bank: "Providus Bank / PaySplit", account: "******6373", currency: "NGN", totalPaid: 2850000, payDay: "28th", salary: 250000, paid: false },
+  u4: { bank: "Providus Bank / PaySplit", account: "******6373", currency: "NGN", totalPaid: 2850000, payDay: "28th", salary: 250000, paid: false },
+  u5: { bank: "Providus Bank / PaySplit", account: "******6373", currency: "NGN", totalPaid: 2850000, payDay: "28th", salary: 250000, paid: false },
+  u6: { bank: null, account: null, currency: "NGN", totalPaid: 0, payDay: "28th", salary: 300000, paid: false },
+  u7: { bank: null, account: null, currency: "NGN", totalPaid: 0, payDay: "28th", salary: 280000, paid: false },
+  u8: { bank: null, account: null, currency: "NGN", totalPaid: 0, payDay: "28th", salary: 320000, paid: false },
+};
+
+// ---------- User detail (mock) ----------
+
+const WALLETS = [
+  { id: "w1", name: "Dec Trip Fund", category: "Vacation", balance: 450000, target: 1500000, accent: "green", createdAt: "Dec 23 2026" },
+  { id: "w2", name: "Emergency Buffer", category: "Emergency", balance: 1125000, target: 1500000, accent: "orange", createdAt: "Dec 23 2026" },
+  { id: "w3", name: "Wealth Pocket", category: "Investment", balance: 1350000, target: 1500000, accent: "purple", createdAt: "Dec 23 2026" },
+];
+
+// kind: "wallet" | "beneficiary" | "salary". Negative amount = money out.
+const TX_BASE = [
+  { kind: "wallet", title: "Dec Trip Fund Wallet", category: "Savings", amount: -850000 },
+  { kind: "beneficiary", title: "Transfer to Funke Adebayo", category: "Food & Drinks", amount: -850000 },
+  { kind: "beneficiary", title: "Transfer to Glory Adebayo", category: "Family Support", amount: -850000 },
+  { kind: "wallet", title: "Emergency Buffer Wallet", category: "Emergency", amount: -850000 },
+  { kind: "salary", title: "Transfer from Talent Nation", category: "Salary", amount: 850000 },
+];
+const TRANSACTIONS = Array.from({ length: 10 }, (_, i) => ({
+  id: `t${i + 1}`,
+  reference: `PAY-20261025-${9901 + i}`,
+  date: "Nov 21, 2025 | 12:00PM",
+  status: "success",
+  ...TX_BASE[i % TX_BASE.length],
+}));
+
+const RULES = [
+  { id: "r1", name: "Mother's Monthly Allowance", destination: "Mrs. Funke Adebayo (GTBank)", method: "₦50,000", created: "Nov 21, 2025 | 12:00PM", allocated: 50000, status: "active" },
+  { id: "r2", name: "Freelance Tax Allocation", destination: "Tax & Compliance Reserve (wallet)", method: "15%", created: "Nov 21, 2025 | 12:00PM", allocated: 37500, status: "active" },
+  { id: "r3", name: "Emergency Fund", destination: "Emergency Fund (wallet)", method: "10%", created: "Nov 21, 2025 | 12:00PM", allocated: 45000, status: "active" },
+  { id: "r4", name: "School Fees Reserve", destination: "School Fees (wallet)", method: "5%", created: "Nov 21, 2025 | 12:00PM", allocated: 0, status: "paused" },
+];
+
+const BENEFICIARIES = [
+  { id: "b1", name: "Funke Adebayo", bank: "Zenith Bank PLC", accountNumber: "0123454857", category: "Food & Drinks", nextSplit: "Nov 25th", status: "active" },
+  { id: "b2", name: "Glory Adebayo", bank: "GTBank", accountNumber: "0234561122", category: "Family Support", nextSplit: "Nov 25th", status: "active" },
+  { id: "b3", name: "Chinedu Okeke", bank: "Access Bank", accountNumber: "0345672233", category: "Utilities", nextSplit: "Nov 25th", status: "active" },
+  { id: "b4", name: "Ngozi Eze", bank: "First Bank", accountNumber: "0456783344", category: "Family Support", nextSplit: "Nov 25th", status: "paused" },
+];
+
+export function getUserDetail(id) {
+  const user = userById(id);
+  if (!user) return null;
+
+  const verified = user.kyc === "verified";
+  const pay = EMPLOYEE_PAY[id];
+  const wallets = verified ? WALLETS.map((w) => ({ ...w, progress: Math.round((w.balance / w.target) * 100) })) : [];
+  const beneficiaries = verified ? BENEFICIARIES : [];
+  const rules = verified ? RULES : [];
+
+  const submitted = "2026-02-14";
+  const kycItems = [
+    {
+      name: "Biometric Selfie",
+      status: verified || user.kyc === "pending" ? "approved" : "not submitted",
+      submitted: verified || user.kyc === "pending" ? submitted : null,
+      by: verified || user.kyc === "pending" ? "Automated Liveness AI" : null,
+    },
+    {
+      name: "BVN",
+      status: verified ? "approved" : user.kyc === "pending" ? "pending" : "not submitted",
+      submitted: user.kyc === "unverified" ? null : submitted,
+      by: null,
+    },
+  ];
+
+  return {
+    user,
+    wallets,
+    beneficiaries,
+    rules,
+    transactions: verified ? TRANSACTIONS : [],
+    stats: {
+      wallets: wallets.length,
+      balance: wallets.reduce((sum, w) => sum + w.balance, 0),
+      beneficiaries: beneficiaries.length,
+      categories: new Set(beneficiaries.map((b) => b.category)).size,
+      activeRules: rules.filter((r) => r.status === "active").length,
+      salaryDate: "25th of month",
+    },
+    profile: {
+      accountNumber: verified ? "1029384756" : null,
+      accountName: user.name,
+      bank: verified ? "Providus Bank / PaySplit" : null,
+      salary: pay.salary,
+      phone: "+234 803 ••• 1928",
+      govId: verified ? "******4821" : null,
+    },
+    kycItems,
+  };
+}
+
+
+===== src\utils\money.js =====
+
+export function toKobo(naira) {
+  const n = typeof naira === "string" ? Number(naira.replace(/[₦,\s]/g, "")) : naira;
+  return Math.round(n * 100);
+}
+
+export function toNaira(kobo) {
+  return (Number(kobo) || 0) / 100;
+}
+
+export function formatNaira(kobo, { decimals = true } = {}) {
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: decimals ? 2 : 0,
+    maximumFractionDigits: decimals ? 2 : 0,
+  }).format(toNaira(kobo));
+}
+
+// Decimals only when there are real kobo: 85000000 -> "₦850,000"
+export function formatNairaSmart(kobo) {
+  return formatNaira(kobo, { decimals: Number(kobo) % 100 !== 0 });
+}
+
+// 6500000 -> "₦65K" (chart axis)
+export function formatNairaCompact(kobo) {
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(toNaira(kobo));
+}
+
+===== src\utils\authStorage.js =====
+
+const KEYS = {
+  user: { token: "paysplit_user_token", profile: "paysplit_user" },
+  admin: { token: "paysplit_admin_token", profile: "paysplit_admin" },
+};
+
+// "Remember me" -> localStorage (survives closing the browser).
+// Otherwise -> sessionStorage (cleared when the tab closes).
+export function saveSession({ role = "user", token, user, remember = false }) {
+  clearSession(role);
+  const storage = remember ? localStorage : sessionStorage;
+  storage.setItem(KEYS[role].token, token);
+  if (user) storage.setItem(KEYS[role].profile, JSON.stringify(user));
+}
+
+export function getToken(role = "user") {
+  return localStorage.getItem(KEYS[role].token) || sessionStorage.getItem(KEYS[role].token);
+}
+
+export function getUser(role = "user") {
+  const raw = localStorage.getItem(KEYS[role].profile) || sessionStorage.getItem(KEYS[role].profile);
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSession(role = "user") {
+  [localStorage, sessionStorage].forEach((s) => {
+    s.removeItem(KEYS[role].token);
+    s.removeItem(KEYS[role].profile);
+  });
+}
+
+// Swap the token in whichever storage already holds it (e.g. after a password change).
+export function replaceToken(role = "user", token) {
+  const storage = localStorage.getItem(KEYS[role].token) ? localStorage : sessionStorage;
+  storage.setItem(KEYS[role].token, token);
+}
+
+// Merge new details into the saved user so the header shows the updated name.
+export function updateUser(role = "user", patch) {
+  const storage = localStorage.getItem(KEYS[role].profile) ? localStorage : sessionStorage;
+  storage.setItem(KEYS[role].profile, JSON.stringify({ ...(getUser(role) ?? {}), ...patch }));
+}
+
+===== src\pages\admin\AdminDashboard.jsx =====
+
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, ChevronRight, Eye, Upload } from "lucide-react";
+import { toast } from "sonner";
+
+import PageContainer from "../../components/common/PageContainer";
+import SearchBox from "../../components/common/SearchBox";
+import AdminStatCard from "../../components/admin/AdminStatCard";
+import { ADMIN, PAYMENTS, SALARY_PAID, USERS, getUserStats, naira, userById } from "../../utils/adminData";
+
+const ordinal = (n) => {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+};
+
+function todayParts() {
+  const d = new Date();
+  const h = d.getHours();
+  return {
+    greeting: h < 12 ? "Good Morning" : h < 17 ? "Good Afternoon" : "Good Evening",
+    weekday: d.toLocaleDateString("en-US", { weekday: "long" }),
+    rest: `${d.toLocaleDateString("en-US", { month: "long" })} ${ordinal(d.getDate())}, ${d.getFullYear()}`,
+  };
+}
+
+const th = "px-4 py-3 text-left text-xs font-normal text-muted";
+const td = "px-4 py-4 text-sm text-ink";
+const checkbox = "h-4 w-4 rounded border-line";
+
+function Panel({ title, query, onQuery, children, footer }) {
+  return (
+    <section className="rounded-2xl bg-slate-50 p-4">
+      <div className="flex items-center justify-between gap-3 px-1 pb-4">
+        <h2 className="text-lg text-ink">{title}</h2>
+        <SearchBox value={query} onChange={onQuery} />
+      </div>
+      <div className="overflow-x-auto rounded-2xl border border-line bg-white">{children}</div>
+      <div className="mt-4 flex items-center justify-between px-1 text-sm text-muted">{footer}</div>
+    </section>
+  );
+}
+
+function Pill({ children }) {
+  return <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs text-green-600">{children}</span>;
+}
+
+export default function AdminDashboard() {
+  const [userQ, setUserQ] = useState("");
+  const [payQ, setPayQ] = useState("");
+
+  const { greeting, weekday, rest } = todayParts();
+  const stats = getUserStats();
+
+  const match = (q, ...fields) => fields.some((f) => f.toLowerCase().includes(q.trim().toLowerCase()));
+
+  const users = USERS.filter((u) => match(userQ, u.name, u.email)).slice(0, 5);
+  const payments = PAYMENTS.filter((p) => {
+    const u = userById(p.userId);
+    return match(payQ, u.name, u.email, p.payId);
+  }).slice(0, 5);
+
+  return (
+    <PageContainer>
+      <h1 className="text-3xl font-medium text-ink sm:text-4xl">
+        {greeting}, {ADMIN.firstName}!
+      </h1>
+      <p className="mt-3 text-base text-muted">
+        <span className="font-medium text-ink">{weekday},</span> {rest}
+      </p>
+
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminStatCard
+          title="Total Users"
+          to="/admin/users"
+          value={stats.total}
+          left="Enrolled Employees"
+          right={
+            <Link to="/admin/users" className="text-brand-500 underline">
+              Browse/view all
+            </Link>
+          }
+        />
+        <AdminStatCard
+          title="Verified Users"
+          to="/admin/users"
+          value={stats.verified}
+          left={`${stats.rate}% verification rate`}
+        />
+        <AdminStatCard
+          title="Pending Verification"
+          to="/admin/users"
+          value={stats.pending}
+          left="Pending compliance ID review"
+        />
+        <AdminStatCard
+          title="Total Salary Paid"
+          to="/admin/users"
+          value={naira(SALARY_PAID.total)}
+          left={`disbursed to ${SALARY_PAID.employees} employees`}
+        />
+      </div>
+
+      <div className="mt-8 rounded-[32px] border border-line p-4 sm:p-6">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Panel
+            title="Recent Users"
+            query={userQ}
+            onQuery={setUserQ}
+            footer={
+              <>
+                <span>
+                  Showing {users.length} of {USERS.length} activity entries
+                </span>
+                <Link to="/admin/users" className="flex items-center gap-1 text-brand-500">
+                  View Full List <ChevronRight className="h-4 w-4" />
+                </Link>
+              </>
+            }
+          >
+            <table className="w-full min-w-[520px]">
+              <thead>
+                <tr className="border-b border-line">
+                  <th className={`${th} w-10`}>
+                    <input type="checkbox" aria-label="Select all users" className={checkbox} />
+                  </th>
+                  <th className={th}>Employee</th>
+                  <th className={th}>Joined</th>
+                  <th className={th}>Verification</th>
+                  <th className={th}>Status</th>
+                  <th className={`${th} text-right`}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted">
+                      No users found
+                    </td>
+                  </tr>
+                )}
+                {users.map((u) => (
+                  <tr key={u.id} className="border-b border-line last:border-0">
+                    <td className={td}>
+                      <input type="checkbox" aria-label={`Select ${u.name}`} className={checkbox} />
+                    </td>
+                    <td className={td}>
+                      <p className="font-medium">{u.name}</p>
+                      <p className="text-xs text-muted">{u.email}</p>
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{u.joined}</td>
+                    <td className={`${td} capitalize`}>{u.kyc}</td>
+                    <td className={td}>
+                      <Pill>{u.status}</Pill>
+                    </td>
+                    <td className={`${td} text-right`}>
+                      <Link to={`/admin/users/${u.id}`} aria-label={`View ${u.name}`} className="inline-flex text-ink">
+                        <Eye className="h-5 w-5" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel
+            title="Recent Salary payment"
+            query={payQ}
+            onQuery={setPayQ}
+            footer={
+              <>
+                <span>
+                  Showing {payments.length} of {PAYMENTS.length} activity entries
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toast.info("Full ledger page is coming soon")}
+                  className="flex items-center gap-1 text-brand-500"
+                >
+                  View Full Ledger <ChevronRight className="h-4 w-4" />
+                </button>
+              </>
+            }
+          >
+            <table className="w-full min-w-[520px]">
+              <thead>
+                <tr className="border-b border-line">
+                  <th className={th}>Employee</th>
+                  <th className={th}>Pay ID</th>
+                  <th className={th}>Status</th>
+                  <th className={th}>Amount</th>
+                  <th className={`${th} text-right`}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payments.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted">
+                      No payments found
+                    </td>
+                  </tr>
+                )}
+                {payments.map((p) => {
+                  const u = userById(p.userId);
+                  return (
+                    <tr key={p.id} className="border-b border-line last:border-0">
+                      <td className={td}>
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                            <ArrowUpRight className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <p className="font-medium">{u.name}</p>
+                            <p className="text-xs text-muted">{u.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className={`${td} whitespace-nowrap`}>{p.payId}</td>
+                      <td className={td}>
+                        <Pill>{p.status}</Pill>
+                      </td>
+                      <td className={`${td} whitespace-nowrap font-medium text-brand-500`}>-{naira(p.amount)}</td>
+                      <td className={`${td} text-right`}>
+                        <button
+                          type="button"
+                          aria-label={`Download receipt for ${p.payId}`}
+                          onClick={() => toast.info("Receipt download is coming soon")}
+                          className="inline-flex text-ink"
+                        >
+                          <Upload className="h-5 w-5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </Panel>
+        </div>
+      </div>
+    </PageContainer>
+  );
+}
+
+
+===== src\pages\admin\ManageUsers.jsx =====
+
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Eye } from "lucide-react";
+import { toast } from "sonner";
+
+import PageContainer from "../../components/common/PageContainer";
+import Breadcrumb from "../../components/common/Breadcrumb";
+import SearchBox from "../../components/common/SearchBox";
+import PillTabs from "../../components/common/PillTabs";
+import Button from "../../components/common/Button";
+import Modal from "../../components/common/Modal";
+import Pagination from "../../components/transactions/Pagination";
+import AdminStatCard from "../../components/admin/AdminStatCard";
+import { EMPLOYEE_PAY, USERS, getUserStats, naira } from "../../utils/adminData";
+
+const PAGE_SIZE = 5;
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "verified", label: "Verified" },
+  { key: "unverified", label: "Unverified" },
+];
+
+const KYC_VIEW = {
+  verified: { label: "Verified", color: "text-green-600", note: "BVN + Biometrics ID" },
+  pending: { label: "Pending", color: "text-amber-600", note: "ID under review" },
+  unverified: { label: "Unverified", color: "text-red-600", note: "Not started" },
+};
+
+const th = "px-4 py-3 text-left text-xs font-normal text-muted whitespace-nowrap";
+const td = "px-4 py-4 text-sm text-ink align-middle";
+
+export default function ManageUsers() {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [paid, setPaid] = useState(
+    () => new Set(USERS.filter((u) => EMPLOYEE_PAY[u.id]?.paid).map((u) => u.id))
+  );
+  const [paying, setPaying] = useState(null);
+
+  const stats = getUserStats();
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return USERS.filter((u) => {
+      if (filter === "verified" && u.kyc !== "verified") return false;
+      if (filter === "unverified" && u.kyc === "verified") return false;
+      return !q || [u.name, u.email, u.country].some((f) => f.toLowerCase().includes(q));
+    });
+  }, [query, filter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, totalPages);
+  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const changeQuery = (v) => {
+    setQuery(v);
+    setPage(1);
+  };
+  const changeFilter = (v) => {
+    setFilter(v);
+    setPage(1);
+  };
+
+  const confirmPay = () => {
+    setPaid((prev) => new Set(prev).add(paying.id));
+    toast.success(`Salary paid to ${paying.name}`);
+    setPaying(null);
+  };
+
+  return (
+    <PageContainer>
+      <h1 className="text-3xl font-medium text-ink sm:text-4xl">Users</h1>
+      <Breadcrumb items={[{ label: "Dashboard", to: "/admin/dashboard" }, { label: "Manage Users" }]} />
+
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <AdminStatCard title="Total Users" to="/admin/users" value={stats.total} left="Enrolled Employees" />
+        <AdminStatCard
+          title="Verified Users"
+          to="/admin/users"
+          value={stats.verified}
+          left={`${stats.rate}% verification rate`}
+        />
+        <AdminStatCard
+          title="Pending Verification"
+          to="/admin/users"
+          value={stats.pending}
+          left="Pending compliance ID review"
+        />
+      </div>
+
+      <div className="mt-8 rounded-[32px] border border-line p-4 sm:p-6">
+        <section className="rounded-2xl bg-slate-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-4">
+            <h2 className="text-lg text-ink">All Employee</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <SearchBox value={query} onChange={changeQuery} />
+              <PillTabs tabs={FILTERS} value={filter} onChange={changeFilter} />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+            <table className="w-full min-w-[1080px]">
+              <thead>
+                <tr className="border-b border-line">
+                  <th className={th}>Employee</th>
+                  <th className={th}>Country</th>
+                  <th className={th}>Date Joined</th>
+                  <th className={th}>KYC Verification</th>
+                  <th className={th}>Salary Account</th>
+                  <th className={th}>Total Amount paid</th>
+                  <th className={th}>Pay date</th>
+                  <th className={th}>Salary Amount</th>
+                  <th className={`${th} text-right`}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">
+                      No employees found
+                    </td>
+                  </tr>
+                )}
+                {rows.map((u) => {
+                  const pay = EMPLOYEE_PAY[u.id];
+                  const kyc = KYC_VIEW[u.kyc];
+                  const isPaid = paid.has(u.id);
+                  return (
+                    <tr key={u.id} className="border-b border-line last:border-0">
+                      <td className={td}>
+                        <p className="font-medium">{u.name}</p>
+                        <p className="max-w-[160px] truncate text-xs text-muted">{u.email}</p>
+                      </td>
+                      <td className={td}>{u.country}</td>
+                      <td className={`${td} whitespace-nowrap`}>{u.joined}</td>
+                      <td className={td}>
+                        <p className={kyc.color}>{kyc.label}</p>
+                        <p className="text-xs text-muted">{kyc.note}</p>
+                      </td>
+                      <td className={td}>
+                        {pay.account ? (
+                          <>
+                            <p>{pay.bank}</p>
+                            <p className="text-xs text-muted">
+                              {pay.account} {pay.currency}
+                            </p>
+                          </>
+                        ) : (
+                          <span className="text-muted">Not issued</span>
+                        )}
+                      </td>
+                      <td className={`${td} whitespace-nowrap`}>{naira(pay.totalPaid)}</td>
+                      <td className={td}>{pay.payDay}</td>
+                      <td className={`${td} whitespace-nowrap`}>{naira(pay.salary)}</td>
+                      <td className={td}>
+                        <div className="flex items-center justify-end gap-3">
+                          {u.kyc !== "verified" ? (
+                            <span className="text-xs text-muted">Awaiting KYC</span>
+                          ) : isPaid ? (
+                            <span className="text-green-600">Paid</span>
+                          ) : (
+                            <Button className="!h-9 !w-auto px-4" onClick={() => setPaying(u)}>
+                              Pay salary
+                            </Button>
+                          )}
+                          <Link to={`/admin/users/${u.id}`} aria-label={`View ${u.name}`} className="text-ink">
+                            <Eye className="h-5 w-5" />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-muted">
+            <span>
+              Showing {rows.length} of {filtered.length} employees
+            </span>
+            <Pagination page={current} totalPages={totalPages} onChange={setPage} />
+          </div>
+        </section>
+      </div>
+
+      {paying && (
+        <Modal
+          title="Pay salary"
+          subtitle={`Send ${naira(EMPLOYEE_PAY[paying.id].salary)} to ${paying.name}?`}
+          onClose={() => setPaying(null)}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="outline" onClick={() => setPaying(null)}>
+              Cancel
+            </Button>
+            <Button onClick={confirmPay}>Pay salary</Button>
+          </div>
+        </Modal>
+      )}
+    </PageContainer>
+  );
+}
+
+
+===== src\components\admin\DataPanel.jsx =====
+
+import { useState } from "react";
+
+import PillTabs from "../common/PillTabs";
+import SearchBox from "../common/SearchBox";
+import Pagination from "../transactions/Pagination";
+
+const checkbox = "h-4 w-4 rounded border-line accent-brand-500";
+const th = "px-4 py-3 text-left text-xs font-normal text-muted whitespace-nowrap";
+const td = "px-4 py-4 text-sm text-ink align-middle";
+
+// columns: [{ label, render(row), align? }]
+// filters: [{ key, label }] with filterRow(row, filterKey) -> boolean
+export default function DataPanel({
+  title,
+  rows,
+  columns,
+  getKey = (r) => r.id,
+  filters,
+  filterRow,
+  searchText,
+  noun = "entries",
+  pageSize = 5,
+  empty = "No results found",
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState(filters?.[0]?.key);
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState(() => new Set());
+
+  const q = query.trim().toLowerCase();
+  const filtered = rows.filter(
+    (r) => (!filterRow || filterRow(r, filter)) && (!q || searchText(r).toLowerCase().includes(q))
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, totalPages);
+  const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
+  const allSelected = visible.length > 0 && visible.every((r) => selected.has(getKey(r)));
+
+  const toggle = (key) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(key) ? next.delete(key) : next.add(key);
+      return next;
+    });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(visible.map(getKey)));
+
+  return (
+    <section className="rounded-2xl bg-slate-50 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-4">
+        <h2 className="text-lg text-ink">{title}</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchBox
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setPage(1);
+            }}
+          />
+          {filters && (
+            <PillTabs
+              tabs={filters}
+              value={filter}
+              onChange={(k) => {
+                setFilter(k);
+                setPage(1);
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+        <table className="w-full min-w-[860px]">
+          <thead>
+            <tr className="border-b border-line">
+              <th className={`${th} w-12`}>
+                <input type="checkbox" aria-label="Select all" checked={allSelected} onChange={toggleAll} className={checkbox} />
+              </th>
+              {columns.map((c) => (
+                <th key={c.label} className={`${th} ${c.align === "right" ? "text-right" : ""}`}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visible.length === 0 && (
+              <tr>
+                <td colSpan={columns.length + 1} className="px-4 py-10 text-center text-sm text-muted">
+                  {empty}
+                </td>
+              </tr>
+            )}
+            {visible.map((r) => (
+              <tr key={getKey(r)} className="border-b border-line last:border-0">
+                <td className={td}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select row"
+                    checked={selected.has(getKey(r))}
+                    onChange={() => toggle(getKey(r))}
+                    className={checkbox}
+                  />
+                </td>
+                {columns.map((c) => (
+                  <td key={c.label} className={`${td} ${c.align === "right" ? "text-right" : ""}`}>
+                    {c.render(r)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-muted">
+        <span>
+          Showing {visible.length} of {filtered.length} {noun}
+        </span>
+        {totalPages > 1 && <Pagination page={current} totalPages={totalPages} onChange={setPage} />}
+      </div>
+    </section>
+  );
+}
+
+
+===== src\components\admin\TransactionsTable.jsx =====
+
+import { useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, ChevronRight } from "lucide-react";
+
+import DataPanel from "./DataPanel";
+import Modal from "../common/Modal";
+import StatusBadge from "../transactions/StatusBadge";
+import { naira } from "../../utils/adminData";
+
+const KIND_STYLE = {
+  wallet: { chip: "bg-blue-50 text-blue-500", amount: "text-blue-500" },
+  beneficiary: { chip: "bg-red-50 text-red-500", amount: "text-red-500" },
+  salary: { chip: "bg-green-50 text-green-600", amount: "text-green-600" },
+};
+const KIND_LABEL = { wallet: "Wallet", beneficiary: "Beneficiary", salary: "Salary" };
+
+const money = (n) => `${n < 0 ? "-" : ""}${naira(Math.abs(n))}`;
+
+function Row({ label, value }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
+      <span className="text-muted">{label}</span>
+      <span className="text-right font-medium text-ink">{value}</span>
+    </div>
+  );
+}
+
+export default function TransactionsTable({ title, rows, filters, filterRow }) {
+  const [open, setOpen] = useState(null);
+
+  const columns = [
+    { label: "Reference", render: (t) => <span className="whitespace-nowrap">{t.reference}</span> },
+    {
+      label: "Destination",
+      render: (t) => {
+        const Icon = t.amount < 0 ? ArrowUpRight : ArrowDownLeft;
+        return (
+          <div className="flex items-center gap-3">
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${KIND_STYLE[t.kind].chip}`}>
+              <Icon className="h-4 w-4" />
+            </span>
+            {t.title}
+          </div>
+        );
+      },
+    },
+    {
+      label: "Category",
+      render: (t) => (
+        <span className="whitespace-nowrap rounded-lg border border-line px-2.5 py-1 text-xs">{t.category}</span>
+      ),
+    },
+    { label: "Date", render: (t) => <span className="whitespace-nowrap">{t.date}</span> },
+    { label: "Status", render: (t) => <StatusBadge status={t.status} /> },
+    {
+      label: "Amount",
+      render: (t) => (
+        <span className={`whitespace-nowrap font-medium ${KIND_STYLE[t.kind].amount}`}>{money(t.amount)}</span>
+      ),
+    },
+    {
+      label: "Details",
+      align: "right",
+      render: (t) => (
+        <button type="button" aria-label={`View ${t.reference}`} onClick={() => setOpen(t)} className="text-ink">
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <DataPanel
+        title={title}
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        filterRow={filterRow}
+        searchText={(t) => `${t.reference} ${t.title} ${t.category}`}
+        noun="activity entries"
+        empty="No transactions yet"
+      />
+
+      {open && (
+        <Modal title="Transaction Details" onClose={() => setOpen(null)}>
+          <div className="rounded-xl border border-line p-4 text-center">
+            <p className="text-xs text-muted">{open.amount > 0 ? "Amount Received" : "Total Disbursed Amount"}</p>
+            <p className="mt-1 text-3xl font-semibold text-ink">{naira(Math.abs(open.amount))}</p>
+            <div className="mt-2">
+              <StatusBadge status={open.status} />
+            </div>
+          </div>
+          <div className="mt-3 divide-y divide-line rounded-xl border border-line px-4">
+            <Row label={open.amount > 0 ? "Sender" : "Recipient / Destination"} value={open.title} />
+            <Row label="Destination Type" value={KIND_LABEL[open.kind]} />
+            <Row label="Timestamp" value={open.date} />
+            <Row label="Settlement Reference" value={`Ref: ${open.reference}`} />
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+
+===== src\components\admin\AdminStatCard.jsx =====
+
+import { Link } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
+
+export default function AdminStatCard({ title, to, value, left, right }) {
+  return (
+    <div className="rounded-2xl bg-gradient-to-b from-brand-50 to-white p-5">
+      <div className="flex items-center justify-between text-ink">
+        <Link to={to} className="text-base">
+          {title}
+        </Link>
+        <Link to={to} aria-label={`Open ${title}`}>
+          <ChevronRight className="h-5 w-5" />
+        </Link>
+      </div>
+      <p className="mt-8 text-3xl font-semibold text-ink">{value}</p>
+      <div className="mt-2 flex items-center justify-between gap-2 text-sm text-muted">
+        <span>{left}</span>
+        <span>{right}</span>
+      </div>
+    </div>
+  );
+}
+
+
+===== src\components\admin\UserSplitTab.jsx =====
+
+import DataPanel from "./DataPanel";
+import { naira } from "../../utils/adminData";
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "paused", label: "Paused" },
+];
+
+export default function UserSplitTab({ rules }) {
+  const columns = [
+    {
+      label: "Rule Name",
+      render: (r) => (
+        <span>
+          {r.name}
+          {r.status === "paused" && (
+            <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-600">Paused</span>
+          )}
+        </span>
+      ),
+    },
+    { label: "Destination", render: (r) => r.destination },
+    { label: "Method", render: (r) => <span className="whitespace-nowrap">{r.method}</span> },
+    { label: "Date Created", render: (r) => <span className="whitespace-nowrap">{r.created}</span> },
+    {
+      label: "Allocated This Month",
+      render: (r) => <span className="whitespace-nowrap font-medium">{naira(r.allocated)}</span>,
+    },
+  ];
+
+  return (
+    <DataPanel
+      title="All Split Rules"
+      rows={rules}
+      columns={columns}
+      filters={FILTERS}
+      filterRow={(r, f) => f === "all" || r.status === f}
+      searchText={(r) => `${r.name} ${r.destination}`}
+      noun="rules"
+      empty="No split rules yet"
+    />
+  );
+}
+
+
+===== src\components\admin\UserWalletsTab.jsx =====
+
+import TransactionsTable from "./TransactionsTable";
+import ProgressBar from "../destinations/ProgressBar";
+import { naira } from "../../utils/adminData";
+import { ACCENT, iconFor } from "../../utils/walletStyles";
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "in", label: "Money in" },
+  { key: "out", label: "Money out" },
+];
+
+function AdminWalletCard({ wallet: w }) {
+  const a = ACCENT[w.accent] ?? ACCENT.blue;
+  const Icon = iconFor(w.category);
+
+  return (
+    <div className={`flex flex-col rounded-3xl bg-gradient-to-b p-5 ${a.card}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className={`flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-xl text-white ${a.icon}`}>
+            <Icon className="h-7 w-7" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-lg font-medium text-ink">{w.name}</p>
+            <p className="text-sm text-muted">{w.category}</p>
+          </div>
+        </div>
+        <p className="shrink-0 text-2xl font-medium text-ink">{naira(w.balance)}</p>
+      </div>
+
+      <div className="mt-6">
+        <div className="flex justify-between text-xs text-ink">
+          <span>Target: {naira(w.target)}</span>
+          <span>{w.progress}%</span>
+        </div>
+        <div className="mt-2">
+          <ProgressBar percent={w.progress} />
+        </div>
+      </div>
+
+      <p className="mt-5 border-t border-dashed border-ink/10 pt-4 text-center text-sm text-muted">
+        Created: <span className="ml-1">{w.createdAt}</span>
+      </p>
+    </div>
+  );
+}
+
+export default function UserWalletsTab({ wallets, transactions }) {
+  const activity = transactions.filter((t) => t.kind !== "beneficiary");
+
+  return (
+    <div className="space-y-6">
+      {wallets.length === 0 ? (
+        <p className="rounded-2xl bg-slate-50 py-10 text-center text-sm text-muted">No wallets yet</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {wallets.map((w) => (
+            <AdminWalletCard key={w.id} wallet={w} />
+          ))}
+        </div>
+      )}
+
+      <TransactionsTable
+        title="All Wallet Activity"
+        rows={activity}
+        filters={FILTERS}
+        filterRow={(t, f) => f === "all" || (f === "in" ? t.amount > 0 : t.amount < 0)}
+      />
+    </div>
+  );
+}
+
+
+===== src\components\admin\UserBeneficiaryTab.jsx =====
+
+import { useState } from "react";
+import { Eye, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+
+import DataPanel from "./DataPanel";
+import ConfirmModal from "../common/ConfirmModal";
+import Modal from "../common/Modal";
+
+const FILTERS = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "paused", label: "Paused" },
+];
+
+const mask = (n) => `*****${String(n).slice(-4)}`;
+
+function Row({ label, value }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
+      <span className="text-muted">{label}</span>
+      <span className="text-right font-medium text-ink">{value}</span>
+    </div>
+  );
+}
+
+export default function UserBeneficiaryTab({ beneficiaries }) {
+  const [rows, setRows] = useState(beneficiaries);
+  const [viewing, setViewing] = useState(null);
+  const [toDelete, setToDelete] = useState(null);
+
+  const columns = [
+    {
+      label: "Recipient / Entity",
+      render: (b) => (
+        <span>
+          {b.name}
+          {b.status === "paused" && (
+            <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-600">Paused</span>
+          )}
+        </span>
+      ),
+    },
+    { label: "Bank Name", render: (b) => b.bank },
+    { label: "Account Number", render: (b) => <span className="whitespace-nowrap">{mask(b.accountNumber)}</span> },
+    {
+      label: "Category",
+      render: (b) => (
+        <span className="whitespace-nowrap rounded-lg border border-line px-2.5 py-1 text-xs">{b.category}</span>
+      ),
+    },
+    { label: "Next split", render: (b) => <span className="whitespace-nowrap">{b.nextSplit}</span> },
+    {
+      label: "Action",
+      align: "right",
+      render: (b) => (
+        <div className="flex items-center justify-end gap-3">
+          <button type="button" aria-label={`View ${b.name}`} onClick={() => setViewing(b)} className="text-ink">
+            <Eye className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${b.name}`}
+            onClick={() => setToDelete(b)}
+            className="text-red-500 hover:text-red-600"
+          >
+            <Trash2 className="h-[18px] w-[18px]" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const confirmDelete = () => {
+    setRows((prev) => prev.filter((b) => b.id !== toDelete.id));
+    toast.success("Beneficiary deleted");
+    setToDelete(null);
+  };
+
+  return (
+    <>
+      <DataPanel
+        title="All Beneficiary"
+        rows={rows}
+        columns={columns}
+        filters={FILTERS}
+        filterRow={(b, f) => f === "all" || b.status === f}
+        searchText={(b) => `${b.name} ${b.bank} ${b.category}`}
+        noun="beneficiaries"
+        empty="No beneficiaries yet"
+      />
+
+      {viewing && (
+        <Modal title={viewing.name} subtitle="Beneficiary details" onClose={() => setViewing(null)}>
+          <div className="divide-y divide-line rounded-xl border border-line px-4">
+            <Row label="Bank Name" value={viewing.bank} />
+            <Row label="Account Number" value={mask(viewing.accountNumber)} />
+            <Row label="Category" value={viewing.category} />
+            <Row label="Next split" value={viewing.nextSplit} />
+            <Row label="Status" value={<span className="capitalize">{viewing.status}</span>} />
+          </div>
+        </Modal>
+      )}
+
+      {toDelete && (
+        <ConfirmModal
+          title="Delete beneficiary?"
+          message={`${toDelete.name} will be removed from this user's beneficiaries.`}
+          confirmLabel="Delete"
+          onCancel={() => setToDelete(null)}
+          onConfirm={confirmDelete}
+        />
+      )}
+    </>
+  );
+}
+
+
+===== src\components\admin\UserProfileTab.jsx =====
+
+import { Copy } from "lucide-react";
+import { toast } from "sonner";
+
+import { naira } from "../../utils/adminData";
+
+const STATUS_STYLE = {
+  approved: "bg-green-50 text-green-600",
+  pending: "bg-amber-50 text-amber-600",
+  "not submitted": "bg-slate-100 text-slate-500",
+};
+
+function Field({ label, value }) {
+  return (
+    <div className="mt-4 first:mt-0">
+      <p className="text-sm text-muted">{label}</p>
+      <p className="text-base font-medium text-ink">{value || "Not available"}</p>
+    </div>
+  );
+}
+
+function Card({ title, children }) {
+  return (
+    <section className="rounded-2xl bg-slate-50 p-4">
+      <h2 className="px-1 pb-4 text-lg text-ink">{title}</h2>
+      <div className="rounded-2xl border border-line bg-white p-4">{children}</div>
+    </section>
+  );
+}
+
+export default function UserProfileTab({ profile, kycItems }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(profile.accountNumber);
+      toast.success("Account number copied");
+    } catch {
+      toast.error("Couldn't copy. Select the number and copy it manually.");
+    }
+  };
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <div className="space-y-6">
+        <Card title="Account Details">
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-sm text-muted">Account Number:</p>
+              <p className="mt-1 text-3xl font-semibold text-ink">{profile.accountNumber ?? "Not issued"}</p>
+            </div>
+            {profile.accountNumber && (
+              <button type="button" aria-label="Copy account number" onClick={copy} className="text-ink">
+                <Copy className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+          <Field label="Account Name:" value={profile.accountName} />
+          <Field label="Bank Name:" value={profile.bank} />
+        </Card>
+
+        <Card title="Other Details">
+          <Field label="Salary Amount" value={naira(profile.salary)} />
+          <Field label="Phone Number:" value={profile.phone} />
+          <Field label="Government ID / BVN / NIN:" value={profile.govId} />
+        </Card>
+      </div>
+
+      <Card title="KYC Verification Checklist:">
+        <div className="divide-y divide-line">
+          {kycItems.map((item) => (
+            <div key={item.name} className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
+              <div>
+                <p className="text-base text-ink">{item.name}</p>
+                <p className="mt-1 text-sm text-muted">
+                  {item.submitted ? `Submitted: ${item.submitted}` : "Not submitted yet"}
+                </p>
+              </div>
+              <div className="text-right">
+                <span className={`rounded-full px-2.5 py-1 text-xs capitalize ${STATUS_STYLE[item.status]}`}>
+                  {item.status === "approved" ? "Approved" : item.status}
+                </span>
+                {item.by && <p className="mt-2 text-sm text-muted">by: {item.by}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+

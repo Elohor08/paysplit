@@ -1,0 +1,182 @@
+﻿Folder PATH listing
+Volume serial number is 80AB-4CFC
+C:\USERS\L2E\DESKTOP\PAYSPLIT\PAYSPLIT\SRC
+|   App.css
+|   App.jsx
+|   index.css
+|   main.jsx
+|   
++---assets
+|       hero.png
+|       laptop.webp
+|       react.svg
+|       vite.svg
+|       
++---components
+|   +---admin
+|   |       AdminStatCard.jsx
+|   |       DataPanel.jsx
+|   |       TransactionsTable.jsx
+|   |       UserBeneficiaryTab.jsx
+|   |       UserProfileTab.jsx
+|   |       UserSplitTab.jsx
+|   |       UserWalletsTab.jsx
+|   |       
+|   +---auth
+|   |       OtpInput.jsx
+|   |       SetPasswordStep.jsx
+|   |       VerifyEmailStep.jsx
+|   |       WelcomeStep.jsx
+|   |       
+|   +---common
+|   |       Breadcrumb.jsx
+|   |       Button.jsx
+|   |       ConfirmModal.jsx
+|   |       Logo.jsx
+|   |       Modal.jsx
+|   |       ModalHeader.jsx
+|   |       PageContainer.jsx
+|   |       PillTabs.jsx
+|   |       SearchBox.jsx
+|   |       
+|   +---dashboard
+|   |       CashFlowChart.jsx
+|   |       DashboardHero.jsx
+|   |       Onboarding.jsx
+|   |       RecentActivity.jsx
+|   |       SalaryPartition.jsx
+|   |       StatCards.jsx
+|   |       WalletsCard.jsx
+|   |       
+|   +---destinations
+|   |       ActivityPanel.jsx
+|   |       BeneficiaryFormModal.jsx
+|   |       BeneficiaryTable.jsx
+|   |       MoveModal.jsx
+|   |       ProgressBar.jsx
+|   |       RuleModal.jsx
+|   |       StatBox.jsx
+|   |       WalletCard.jsx
+|   |       WalletFormModal.jsx
+|   |       
+|   +---forms
+|   |       Input.jsx
+|   |       Select.jsx
+|   |       
+|   +---kyc
+|   |       ApprovedModal.jsx
+|   |       FileDropzone.jsx
+|   |       IdentityStep.jsx
+|   |       KycSidebar.jsx
+|   |       LivenessStep.jsx
+|   |       ProfileStep.jsx
+|   |       StepShell.jsx
+|   |       
+|   +---navigation
+|   |       ProfileMenu.jsx
+|   |       ProtectedRoute.jsx
+|   |       SignOutModal.jsx
+|   |       
+|   +---profile
+|   |       AccountDetails.jsx
+|   |       ChangePasswordModal.jsx
+|   |       IncomeForm.jsx
+|   |       NotificationsCard.jsx
+|   |       PersonalDetails.jsx
+|   |       ProfileCard.jsx
+|   |       Section.jsx
+|   |       SecurityCard.jsx
+|   |       SupportCard.jsx
+|   |       Toggle.jsx
+|   |       WalletsList.jsx
+|   |       
+|   +---rules
+|   |       AllocationSummary.jsx
+|   |       RulesTable.jsx
+|   |       SplitRuleModal.jsx
+|   |       SplitRules.jsx
+|   |       
+|   +---setup
+|   |       BeneficiaryStep.jsx
+|   |       IncomeStep.jsx
+|   |       RuleStep.jsx
+|   |       SetupStepper.jsx
+|   |       WalletStep.jsx
+|   |       
+|   \---transactions
+|           Pagination.jsx
+|           StatusBadge.jsx
+|           TransactionDetails.jsx
+|           
++---hooks
+|       useCategories.js
+|       useDebounce.js
+|       useDebugLog.js
+|       
++---layouts
+|       AdminLayout.jsx
+|       AuthLayout.jsx
+|       UserLayout.jsx
+|       
++---pages
+|   |   Landing.jsx
+|   |   
+|   +---admin
+|   |       AdminDashboard.jsx
+|   |       AdminLogin.jsx
+|   |       ManageUsers.jsx
+|   |       UserDetail.jsx
+|   |       
+|   +---auth
+|   |       Login.jsx
+|   |       Register.jsx
+|   |       
+|   \---user
+|           BeneficiaryDetail.jsx
+|           ComingSoon.jsx
+|           Dashboard.jsx
+|           Destinations.jsx
+|           Kyc.jsx
+|           Profile.jsx
+|           SetupChecklist.jsx
+|           SplitRules.jsx
+|           Transactions.jsx
+|           WalletDetail.jsx
+|           
++---routes
+|       AppRouter.jsx
+|       
++---services
+|       api.js
+|       authService.js
+|       beneficiaryService.js
+|       dashboardService.js
+|       kycService.js
+|       localApi.js
+|       notificationService.js
+|       salaryAccountService.js
+|       setupService.js
+|       splitRuleService.js
+|       transactionService.js
+|       userService.js
+|       walletService.js
+|       
+\---utils
+        adminData.js
+        asList.js
+        authStorage.js
+        clipboard.js
+        dashboardData.js
+        destinationData.js
+        download.js
+        getErrorMessage.js
+        image.js
+        kycGate.js
+        localData.js
+        localStore.js
+        money.js
+        profileData.js
+        splitRuleData.js
+        validation.js
+        walletStyles.js
+        

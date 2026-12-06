@@ -1,0 +1,23 @@
+import api from "./api";
+
+// Tolerate both { ...data } and { data: { ...data } } response shapes.
+const unwrap = (res) => res.data?.data ?? res.data;
+
+export const authService = {
+  login: async (payload) => unwrap(await api.post("/auth/login", payload)),
+
+  signup: async (payload) => unwrap(await api.post("/auth/signup", payload)),
+
+  verifyEmail: async (payload) => unwrap(await api.post("/auth/email/verify", payload)),
+
+  resendEmailCode: async (payload) => unwrap(await api.post("/auth/email/resend", payload)),
+    logout: async () => unwrap(await api.post("/auth/logout")),
+  changePassword: async (payload) => unwrap(await api.post("/auth/password/change", payload)),
+  // Step 3 uses the short-lived setupToken, not the normal session token.
+  setPassword: async ({ setupToken, ...payload }) =>
+    unwrap(
+      await api.post("/auth/password/set", payload, {
+        headers: { Authorization: `Bearer ${setupToken}` },
+      })
+    ),
+};
