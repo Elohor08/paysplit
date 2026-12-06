@@ -68,7 +68,7 @@ The app deploys to Vercel as a static Vite build. `vercel.json` rewrites every p
 
 **API-first, with a deliberate local fallback.** Sign-up, email verification and sign-in use the real API. Everything after sign-in calls the real API first.
 
-During development the dev backend's identity endpoint (`POST /api/v1/kyc/identity/nigeria`) returned `422 IDENTITY_NOT_FOUND` for every BVN/NIN I tried, in my app and directly in Swagger, and some Swagger request bodies did not match what the API accepts (for example `PUT /kyc/profile`). Since KYC gates everything after it, I added a fallback so the rest of the product could still be built and demonstrated within the timebox. This was a conscious trade-off, and I reported the backend issues to the team.
+During development the dev backend's identity endpoint (`POST /api/v1/kyc/identity/nigeria`) returned `422 IDENTITY_NOT_FOUND` for every BVN/NIN I tried, in my app and directly in Swagger, and some Swagger request bodies did not match what the API accepts (for example `PUT /kyc/profile`). Since KYC gates everything after it, I added a fallback so the rest of the product could still be built and demonstrated within the timebox. This was a conscious trade-off, and I reported the backend issues to my coding mentors and to support.
 
 How the fallback works:
 - Each service method is wrapped in `withFallback(apiCall, localCall)`. It tries the API; if the network is down, the server returns a 5xx, or the server refuses because KYC is not approved, it uses the local implementation instead.
