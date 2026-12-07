@@ -87,7 +87,7 @@ Three admin actions have no API endpoint yet, so the buttons show a "not availab
 | **React Router 7** | Nested routes fit the layouts: user shell, admin shell, and the setup checklist rendered as a route-driven modal over the dashboard. |
 | **TanStack Query 5** | Server state, caching and loading/error states per screen. After a salary credit or split, one `invalidateQueries` call refreshes the dashboard, wallets, activity and chart together. |
 | **Axios** | Interceptors attach the right token (user or admin) and handle an expired admin session in one place. |
-| **react-hook-form + zod (+ @hookform/resolvers)** | Typed, reusable validation for forms (sign-up, wallet, beneficiary, rule, receive salary) with little re-rendering. Rules live next to the form and give clear inline messages. |
+| **react-hook-form + zod (+ @hookform/resolvers)** | Typed, reusable validation for forms (sign-up, wallet, beneficiary, rule, simulate salary) with little re-rendering. Rules live next to the form and give clear inline messages. |
 | **Tailwind CSS 4** (`@tailwindcss/vite`) | Quick, consistent styling to match the supplied designs, with no separate CSS files to keep in sync. |
 | **sonner** | Lightweight toasts for success and error feedback. |
 | **lucide-react** | Consistent icon set that tree-shakes. |
