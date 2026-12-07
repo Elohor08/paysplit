@@ -3,12 +3,12 @@ import { Bell, ChevronRight, Plus, Upload } from "lucide-react";
 import Button from "../common/Button";
 import { greeting, longDate } from "../../utils/dashboardData";
 
-const FALLBACK = [
-  { id: "welcome", message: "Welcome to Paysplit. Your next step is to complete onboarding." },
-];
+// Shown only when there are no notifications yet.
+const WELCOME = { id: "welcome", message: "Welcome to Paysplit. Your next step is to complete onboarding." };
+const ALL_SET = { id: "all-set", message: "You're all set. Salary updates and splits will show up here." };
 
-export default function DashboardHero({ firstName, notifications, exporting, onExport, onCreateWallet }) {
-  const items = notifications.length ? notifications : FALLBACK;
+export default function DashboardHero({ firstName, notifications, onboarded, exporting, onExport, onCreateWallet }) {
+  const items = notifications.length ? notifications : [onboarded ? ALL_SET : WELCOME];
   const [index, setIndex] = useState(0);
   const active = index % items.length;
   const { weekday, rest } = longDate();

@@ -10,12 +10,11 @@ import WalletStep from "../../components/setup/WalletStep";
 import BeneficiaryStep from "../../components/setup/BeneficiaryStep";
 import RuleStep from "../../components/setup/RuleStep";
 import { setupService } from "../../services/setupService";
+import { isStepDone, setupSteps } from "../../utils/dashboardData";
 
 // Open at the first step that isn't marked complete.
 function resolveStartStep(progress) {
-  const raw = progress?.setupChecklist;
-  const list = Array.isArray(raw) ? raw : raw?.steps ?? [];
-  const idx = list.findIndex((s) => !(s.completed ?? s.done ?? s.isComplete ?? s.status === "completed"));
+  const idx = setupSteps(progress).findIndex((s) => !isStepDone(s));
   return idx === -1 ? 0 : Math.min(idx, 3);
 }
 

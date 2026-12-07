@@ -96,6 +96,7 @@ export default function Dashboard() {
       <DashboardHero
         firstName={user?.firstName ?? "there"}
         notifications={notifications}
+        onboarded={onboardingReady && !needsOnboarding}
         exporting={exportCsv.isPending}
         onExport={() => exportCsv.mutate()}
         onCreateWallet={createWallet}

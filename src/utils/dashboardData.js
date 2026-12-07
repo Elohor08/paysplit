@@ -231,13 +231,42 @@ export function normalizeCashFlow(raw) {
   }));
 }
 
-const isStepDone = (s) => Boolean(s.completed ?? s.done ?? s.isComplete ?? s.status === "completed");
+const DONE = ["completed", "complete", "done"];
+export const isStepDone = (s) =>
+  s === true ||
+  Boolean(s?.completed ?? s?.done ?? s?.isComplete ?? s?.isCompleted ?? DONE.includes(String(s?.status).toLowerCase()));
+
+// The four setup steps from GET /setup/progress, in order. Accepts the local shape
+// ({ setupChecklist: [...] }) and other common ones: { steps | checklist | items: [...] },
+// { setupChecklist: { steps: [...] } } or a map like { income: true, wallet: { completed } }.
+export function setupSteps(progress) {
+  const p = progress?.progress ?? progress ?? {};
+  for (const k of ["setupChecklist", "checklist", "steps", "items"]) {
+    const v = p[k];
+    if (Array.isArray(v)) return v;
+    if (Array.isArray(v?.steps)) return v.steps;
+    if (v && typeof v === "object") {
+      const keys = ["income", "wallet", "beneficiary", "rule"].filter((key) => key in v);
+      if (keys.length) return keys.map((key) => ({ key, completed: isStepDone(v[key]) }));
+    }
+  }
+  return [];
+}
+
+// Setup is done when every step is, or the API says so outright (a flag or 100%).
+export function isSetupComplete(progress) {
+  const p = progress?.progress ?? progress ?? {};
+  const flag = p.setupComplete ?? p.isSetupComplete ?? p.completed ?? p.isComplete ?? p.allCompleted;
+  if (typeof flag === "boolean") return flag;
+  const steps = setupSteps(progress);
+  if (steps.length) return steps.every(isStepDone);
+  const percent = Number(find(p, ["percent", "percentage", "progressPercent"]));
+  return Number.isFinite(percent) && percent >= 100;
+}
 
 export function normalizeOnboarding(progress, kycStatus) {
-  const raw = progress?.setupChecklist;
-  const steps = Array.isArray(raw) ? raw : raw?.steps ?? [];
   const kycDone = isKycApproved(kycStatus) === true;
-  const setupDone = steps.length > 0 && steps.every(isStepDone);
+  const setupDone = isSetupComplete(progress);
   const apiPercent = find(progress, ["percent"]);
   return {
     kycDone,
