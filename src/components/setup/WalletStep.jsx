@@ -13,6 +13,7 @@ import getErrorMessage from "../../utils/getErrorMessage";
 import { toKobo } from "../../utils/money";
 import { walletSchema } from "../../utils/validation";
 import { tryKycSkip } from "../../utils/kycGate";
+import useAccentColors from "../../hooks/useAccentColors";
 
 // The spec lists these eight accent colours as a fixed enum.
 const COLORS = {
@@ -27,6 +28,7 @@ const COLORS = {
 };
 
 export default function WalletStep({ onNext, onBack }) {
+  const accentColors = useAccentColors();
   const queryClient = useQueryClient();
   const { data: categories = [], isLoading } = useCategories();
 
@@ -127,7 +129,7 @@ export default function WalletStep({ onNext, onBack }) {
               className="h-12 w-full appearance-none rounded-lg border border-line bg-white pl-11 pr-10 text-sm capitalize text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
               {...register("accentColor")}
             >
-              {Object.keys(COLORS).map((c) => (
+              {accentColors.map((c) => (
                 <option key={c} value={c}>
                   {c.charAt(0).toUpperCase() + c.slice(1)}
                 </option>

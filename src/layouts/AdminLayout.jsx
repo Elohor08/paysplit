@@ -2,7 +2,9 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { Bell, Search } from "lucide-react";
 
 import Logo from "../components/common/Logo";
-import { ADMIN } from "../utils/adminData";
+import { useQuery } from "@tanstack/react-query";
+import { adminService } from "../services/adminService";
+import { getUser } from "../utils/authStorage";
 
 const links = [
   { to: "/admin/dashboard", label: "Overview" },
@@ -19,6 +21,10 @@ const navClass = ({ isActive }) =>
   }`;
 
 export default function AdminLayout() {
+  // Shares the ["admin", "me"] cache with Settings, so a profile edit updates the header too.
+  const meQ = useQuery({ queryKey: ["admin", "me"], queryFn: adminService.me });
+  const firstName = meQ.data?.firstName || getUser("admin")?.firstName || "Admin";
+
   return (
     <div className="min-h-svh bg-slate-50/70 font-sans text-ink">
       <header className="sticky top-0 z-30 border-b border-line bg-white">
@@ -48,9 +54,9 @@ export default function AdminLayout() {
               className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white pl-1.5 pr-3 text-sm hover:bg-slate-50"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-xs font-medium text-brand-600">
-                {ADMIN.firstName.charAt(0)}
+                {firstName.charAt(0).toUpperCase()}
               </span>
-              {ADMIN.firstName}
+              {firstName}
             </Link>
           </div>
         </div>

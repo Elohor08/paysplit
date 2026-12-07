@@ -146,6 +146,8 @@ export function normalizeAccount(raw) {
     number: text(find(first, ["accountNumber", "number"])) || null,
     name: text(find(first, ["accountName", "name"])) || null,
     bank: text(find(first, ["bankName", "bank"])) || null,
+    // e.g. "add_bvn_or_nin": the account can't be issued until the user adds a BVN or NIN.
+    actionRequired: d.actionRequired ?? null,
   };
 }
 
@@ -204,8 +206,20 @@ export function normalizeTransactions(raw) {
 
 export function normalizeNotifications(raw) {
   return list(raw, ["notifications"])
-    .map((n) => ({ id: n.id, message: n.message ?? n.body ?? n.title ?? "" }))
+    .map((n) => ({
+      id: n.id,
+      title: n.title && (n.message ?? n.body) ? n.title : null,
+      message: n.message ?? n.body ?? n.title ?? "",
+      read: Boolean(n.readAt ?? n.isRead ?? n.read),
+      createdAt: n.createdAt ?? null,
+    }))
     .filter((n) => n.message);
+}
+
+// Bell badge: the API sends unreadCount; otherwise count the unread rows we have.
+export function unreadCountOf(raw) {
+  const n = Number(raw?.unreadCount ?? raw?.meta?.unreadCount);
+  return Number.isFinite(n) ? n : normalizeNotifications(raw).filter((x) => !x.read).length;
 }
 
 export function normalizeCashFlow(raw) {

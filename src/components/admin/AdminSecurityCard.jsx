@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -7,30 +6,22 @@ import Button from "../common/Button";
 import Input from "../forms/Input";
 import { formatPasswordDate } from "../../utils/profileData";
 import { changePasswordSchema } from "../../utils/validation";
+import { UNAVAILABLE } from "../../utils/adminData";
 
 export default function AdminSecurityCard({ passwordUpdatedAt }) {
-  const [updatedAt, setUpdatedAt] = useState(passwordUpdatedAt);
-  const updated = updatedAt ? formatPasswordDate(updatedAt) : null;
+  const updated = passwordUpdatedAt ? formatPasswordDate(passwordUpdatedAt) : null;
 
   const {
     register,
     handleSubmit,
-    reset,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(changePasswordSchema),
     defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
   });
 
-  const onSubmit = async () => {
-    // TODO(API): call the admin change-password endpoint with { currentPassword, newPassword, confirmPassword }.
-    // On success, if the server returns a fresh token, call replaceToken("admin", token).
-    // Map INVALID_CURRENT_PASSWORD -> setError("currentPassword"), PASSWORD_UNCHANGED -> setError("newPassword").
-    await new Promise((r) => setTimeout(r, 400));
-    setUpdatedAt(new Date().toISOString());
-    reset();
-    toast.success("Password changed");
-  };
+  // The API has no admin change-password endpoint yet.
+  const onSubmit = () => toast.info(UNAVAILABLE.changePassword);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="rounded-2xl border border-line bg-white p-4">

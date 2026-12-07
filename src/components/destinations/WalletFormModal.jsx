@@ -11,6 +11,7 @@ import Button from "../common/Button";
 import Input from "../forms/Input";
 import Select from "../forms/Select";
 import useCategories from "../../hooks/useCategories";
+import useAccentColors from "../../hooks/useAccentColors";
 import { walletService } from "../../services/walletService";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { toKobo, toNaira } from "../../utils/money";
@@ -23,6 +24,7 @@ export default function WalletFormModal({ wallet, onClose, onSaved }) {
   const queryClient = useQueryClient();
   const intent = useRef("save");
   const { data: categories = [], isLoading } = useCategories();
+  const accentColors = useAccentColors();
 
   const {
     register,
@@ -131,7 +133,7 @@ export default function WalletFormModal({ wallet, onClose, onSaved }) {
                 className="h-12 w-full appearance-none rounded-lg border border-line bg-white pl-11 pr-10 text-sm capitalize text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                 {...register("accentColor")}
               >
-                {Object.keys(ACCENT).map((c) => (
+                {accentColors.map((c) => (
                   <option key={c} value={c}>
                     {c.charAt(0).toUpperCase() + c.slice(1)}
                   </option>

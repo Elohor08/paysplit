@@ -30,7 +30,15 @@ export default function ReceiveSalaryModal({ defaultAmount = "", defaultSender =
     mutationFn: salaryAccountService.simulateCredit,
     onSuccess: (res) => {
       queryClient.invalidateQueries();
-      toast.success(res?.splits > 0 ? "Salary received and split by your rules." : "Salary received.");
+      // The local engine reports how many splits ran; the API response may not say.
+      const splits = res?.splits;
+      toast.success(
+        splits > 0
+          ? "Salary received and split by your rules."
+          : splits === 0
+            ? "Salary received. Press Run Now to split it."
+            : "Salary received."
+      );
       onClose();
     },
     onError: (error) => toast.error(getErrorMessage(error)),
@@ -40,8 +48,11 @@ export default function ReceiveSalaryModal({ defaultAmount = "", defaultSender =
     mutate({ amount: toKobo(v.amount), ...(v.sender.trim() && { senderName: v.sender.trim() }), narration: "Salary" });
 
   return (
-    <Modal bare size="max-w-[440px]" title="Receive salary" onClose={onClose}>
-      <ModalHeader title="Receive salary" subtitle="Credit your salary account with a payment." />
+    <Modal bare size="max-w-[440px]" title="Simulate salary" onClose={onClose}>
+      <ModalHeader
+        title="Simulate salary"
+        subtitle="Sends a test salary credit to your salary account (dev/QA). Your split rules run if it's at least half your monthly salary."
+      />
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="px-6 pb-6 pt-3">
         <div className="space-y-4">
           <Input
@@ -58,7 +69,7 @@ export default function ReceiveSalaryModal({ defaultAmount = "", defaultSender =
             Cancel
           </Button>
           <Button type="submit" loading={isPending}>
-            Receive
+            Send salary
           </Button>
         </div>
       </form>

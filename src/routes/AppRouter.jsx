@@ -6,6 +6,7 @@ import AdminLayout from "../layouts/AdminLayout";
 import ProtectedRoute from "../components/navigation/ProtectedRoute";
 import Login from "../pages/auth/Login";
 import Register from "../pages/auth/Register";
+import ForgotPassword from "../pages/auth/ForgotPassword";
 import Dashboard from "../pages/user/Dashboard";
 import SetupChecklist from "../pages/user/SetupChecklist";
 import Kyc from "../pages/user/Kyc";
@@ -29,6 +30,7 @@ function AppRouter() {
           <Route path="/" element={null} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
         </Route>
 
         <Route element={<ProtectedRoute role="user" />}>

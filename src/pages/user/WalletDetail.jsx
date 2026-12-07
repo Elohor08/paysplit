@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, RefreshCw, Repeat } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Pencil, RefreshCw, Repeat, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import PageContainer from "../../components/common/PageContainer";
 import Breadcrumb from "../../components/common/Breadcrumb";
+import ConfirmModal from "../../components/common/ConfirmModal";
 import ActivityPanel from "../../components/destinations/ActivityPanel";
 import MoveModal from "../../components/destinations/MoveModal";
 import ProgressBar from "../../components/destinations/ProgressBar";
@@ -14,6 +16,7 @@ import WalletFormModal from "../../components/destinations/WalletFormModal";
 import { walletService } from "../../services/walletService";
 import { formatModified, normalizeWalletDetail, ruleValueLabel } from "../../utils/destinationData";
 import { formatNairaSmart } from "../../utils/money";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 const TABS = [
   { key: "all", label: "All" },
@@ -27,9 +30,28 @@ export default function WalletDetail() {
   const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState(false);
   const [ruling, setRuling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const queryClient = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({ queryKey: ["wallet", id], queryFn: () => walletService.get(id) });
   const w = normalizeWalletDetail(data);
+
+  const remove = useMutation({
+    mutationFn: () => walletService.remove(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+      toast.success("Wallet deleted");
+      navigate("/destination", { replace: true });
+    },
+    onError: (error) => {
+      setDeleting(false);
+      toast.error(
+        error.response?.data?.code === "WALLET_NOT_EMPTY"
+          ? "Move the money out of this wallet before deleting it."
+          : getErrorMessage(error)
+      );
+    },
+  });
 
   if (isLoading) {
     return (
@@ -73,6 +95,13 @@ export default function WalletDetail() {
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => setEditing(true)} className="flex items-center gap-2 px-3 text-sm text-ink hover:text-brand-500">
               <Pencil className="h-4 w-4" /> Edit Wallet
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleting(true)}
+              className="flex items-center gap-2 px-3 text-sm text-red-500 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" /> Delete
             </button>
             <button
               type="button"
@@ -154,6 +183,20 @@ export default function WalletDetail() {
         <WalletFormModal wallet={w} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
       )}
       {moving && <MoveModal wallet={w} onClose={() => setMoving(false)} />}
+      {deleting && (
+        <ConfirmModal
+          title="Delete wallet?"
+          message={
+            w.balance > 0
+              ? `${w.name} still holds ${formatNairaSmart(w.balance)}. Move it to your salary account first, then delete the wallet.`
+              : `${w.name} and its split rule will be deleted. This can't be undone.`
+          }
+          confirmLabel="Delete"
+          loading={remove.isPending}
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => remove.mutate()}
+        />
+      )}
       {ruling && (
         <RuleModal destination={{ type: "wallet", id: w.id, name: w.name }} rule={w.rule} onClose={() => setRuling(false)} />
       )}

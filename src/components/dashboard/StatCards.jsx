@@ -88,7 +88,7 @@ export default function StatCards({
                 onClick={onReceive}
                 className="rounded-lg border border-brand-500 px-4 py-2 text-xs font-medium text-brand-500 hover:bg-brand-50"
               >
-                Receive salary
+                Simulate salary
               </button>
             )}
           </div>

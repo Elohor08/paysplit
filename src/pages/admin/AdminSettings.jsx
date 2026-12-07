@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import PageContainer from "../../components/common/PageContainer";
@@ -8,30 +9,32 @@ import Section from "../../components/profile/Section";
 import SignOutModal from "../../components/navigation/SignOutModal";
 import AdminPersonalDetails from "../../components/admin/AdminPersonalDetails";
 import AdminSecurityCard from "../../components/admin/AdminSecurityCard";
-import { ADMIN } from "../../utils/adminData";
+import { fmtDate } from "../../utils/adminData";
+import { adminService } from "../../services/adminService";
 import { clearSession, getUser } from "../../utils/authStorage";
 
 export default function AdminSettings() {
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
 
-  // TODO(API): replace with the admin profile query. Falls back to the saved session, then mock data.
-  const saved = getUser("admin") ?? {};
+  // GET /admin/me, falling back to the session saved at login while it loads.
+  const meQ = useQuery({ queryKey: ["admin", "me"], queryFn: adminService.me });
+  const me = { ...(getUser("admin") ?? {}), ...(meQ.data ?? {}) };
   const profile = {
-    firstName: saved.firstName ?? ADMIN.firstName ?? "",
-    lastName: saved.lastName ?? ADMIN.lastName ?? "",
-    email: saved.email ?? ADMIN.email ?? "",
-    phone: saved.phoneNumber ?? ADMIN.phone ?? "",
-    role: saved.role ?? ADMIN.role ?? "Super Admin",
-    accountId: saved.accountId ?? ADMIN.accountId ?? saved.email ?? ADMIN.email ?? null,
-    createdAt: saved.createdAt ?? ADMIN.createdAt ?? null,
-    passwordUpdatedAt: saved.passwordUpdatedAt ?? ADMIN.passwordUpdatedAt ?? null,
-    image: saved.profileImageUrl ?? ADMIN.image ?? null,
+    firstName: me.firstName ?? "",
+    lastName: me.lastName ?? "",
+    email: me.email ?? "",
+    phone: me.phoneNumber ?? "",
+    role: me.roleLabel ?? me.role ?? "Admin",
+    accountId: me.email ?? null,
+    createdAt: me.createdAt ? fmtDate(me.createdAt) : null,
+    passwordUpdatedAt: me.passwordUpdatedAt ?? null,
+    image: me.profileImageUrl ?? null,
   };
-  const fullName = [profile.firstName, profile.lastName].filter(Boolean).join(" ") || "Admin";
+  const fullName = me.fullName || [profile.firstName, profile.lastName].filter(Boolean).join(" ") || "Admin";
 
+  // The API has no admin logout endpoint; the token simply expires. Clear it locally.
   const confirmSignOut = () => {
-    // TODO(API): call the admin logout endpoint here if one exists, before clearing.
     clearSession("admin");
     toast.success("Signed out");
     navigate("/admin/login", { replace: true });

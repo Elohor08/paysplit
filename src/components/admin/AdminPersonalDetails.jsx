@@ -1,15 +1,19 @@
 import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 
 import Button from "../common/Button";
 import Input from "../forms/Input";
+import { adminService } from "../../services/adminService";
+import { updateUser } from "../../utils/authStorage";
+import getErrorMessage from "../../utils/getErrorMessage";
 import { composePhone, splitPhone } from "../../utils/profileData";
 import { personalDetailsSchema } from "../../utils/validation";
 
-// Small fixed list for the UI-only build. Replace with the countries endpoint later.
+// Dial codes offered for the admin's phone number.
 export const ADMIN_COUNTRIES = [
   { code: "NG", dialCode: "+234" },
   { code: "GH", dialCode: "+233" },
@@ -30,6 +34,7 @@ export default function AdminPersonalDetails({ profile, countries = ADMIN_COUNTR
     };
   }, [profile.firstName, profile.lastName, profile.phone, countries]);
 
+  const queryClient = useQueryClient();
   const {
     register,
     handleSubmit,
@@ -52,11 +57,15 @@ export default function AdminPersonalDetails({ profile, countries = ADMIN_COUNTR
       toast.info("There's nothing new to save.");
       return;
     }
-    // TODO(API): send only the changed fields in `body` to the admin profile update endpoint,
-    // then call updateUser("admin", body) from authStorage so the header shows the new name.
-    await new Promise((r) => setTimeout(r, 400));
-    toast.success("Profile updated");
-    reset(v);
+    try {
+      const saved = await adminService.updateMe(body);
+      updateUser("admin", { ...body, ...saved }); // header shows the new name straight away
+      await queryClient.invalidateQueries({ queryKey: ["admin", "me"] });
+      toast.success("Profile updated");
+      reset(v);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
   };
 
   return (

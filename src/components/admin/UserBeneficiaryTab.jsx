@@ -3,8 +3,8 @@ import { Eye, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import DataPanel from "./DataPanel";
-import ConfirmModal from "../common/ConfirmModal";
 import Modal from "../common/Modal";
+import { UNAVAILABLE } from "../../utils/adminData";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -12,7 +12,8 @@ const FILTERS = [
   { key: "paused", label: "Paused" },
 ];
 
-const mask = (n) => `*****${String(n).slice(-4)}`;
+// The API already masks the number (*****1234); this keeps it consistent either way.
+const mask = (n) => (n ? `*****${String(n).slice(-4)}` : "—");
 
 function Row({ label, value }) {
   return (
@@ -23,10 +24,8 @@ function Row({ label, value }) {
   );
 }
 
-export default function UserBeneficiaryTab({ beneficiaries, onDelete }) {
-  const [rows, setRows] = useState(beneficiaries);
+export default function UserBeneficiaryTab({ beneficiaries }) {
   const [viewing, setViewing] = useState(null);
-  const [toDelete, setToDelete] = useState(null);
 
   const columns = [
     {
@@ -60,7 +59,7 @@ export default function UserBeneficiaryTab({ beneficiaries, onDelete }) {
           <button
             type="button"
             aria-label={`Delete ${b.name}`}
-            onClick={() => setToDelete(b)}
+            onClick={() => toast.info(UNAVAILABLE.deleteBeneficiary)}
             className="text-red-500 hover:text-red-600"
           >
             <Trash2 className="h-[18px] w-[18px]" />
@@ -70,18 +69,11 @@ export default function UserBeneficiaryTab({ beneficiaries, onDelete }) {
     },
   ];
 
-  const confirmDelete = () => {
-    onDelete?.(toDelete); // removes it from the user's local store
-    setRows((prev) => prev.filter((b) => b.id !== toDelete.id));
-    toast.success("Beneficiary deleted");
-    setToDelete(null);
-  };
-
   return (
     <>
       <DataPanel
         title="All Beneficiary"
-        rows={rows}
+        rows={beneficiaries}
         columns={columns}
         filters={FILTERS}
         filterRow={(b, f) => f === "all" || b.status === f}
@@ -100,16 +92,6 @@ export default function UserBeneficiaryTab({ beneficiaries, onDelete }) {
             <Row label="Status" value={<span className="capitalize">{viewing.status}</span>} />
           </div>
         </Modal>
-      )}
-
-      {toDelete && (
-        <ConfirmModal
-          title="Delete beneficiary?"
-          message={`${toDelete.name} will be removed from this user's beneficiaries.`}
-          confirmLabel="Delete"
-          onCancel={() => setToDelete(null)}
-          onConfirm={confirmDelete}
-        />
       )}
     </>
   );

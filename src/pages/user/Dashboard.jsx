@@ -7,6 +7,7 @@ import PageContainer from "../../components/common/PageContainer";
 import DashboardHero from "../../components/dashboard/DashboardHero";
 import { OnboardingBanner, OnboardingPopover } from "../../components/dashboard/Onboarding";
 import ReceiveSalaryModal from "../../components/dashboard/ReceiveSalaryModal";
+import SalaryAccountIdentityBanner from "../../components/dashboard/SalaryAccountIdentity";
 import StatCards from "../../components/dashboard/StatCards";
 import CashFlowChart from "../../components/dashboard/CashFlowChart";
 import SalaryPartition from "../../components/dashboard/SalaryPartition";
@@ -30,7 +31,6 @@ import {
   normalizeWallets,
 } from "../../utils/dashboardData";
 import getErrorMessage from "../../utils/getErrorMessage";
-import { isDemo } from "../../utils/localStore";
 import { toNaira } from "../../utils/money";
 
 export default function Dashboard() {
@@ -110,6 +110,7 @@ export default function Dashboard() {
         )}
 
         {needsOnboarding && <OnboardingBanner onOpen={() => setShowOnboarding(true)} />}
+        {account.actionRequired === "add_bvn_or_nin" && <SalaryAccountIdentityBanner />}
 
         <StatCards
           summary={summary}
@@ -119,7 +120,7 @@ export default function Dashboard() {
           canRun={accountActive}
           onRun={() => runNow.mutate()}
           running={runNow.isPending}
-          canReceive={accountActive && isDemo()}
+          canReceive={accountActive}
           onReceive={() => setReceiving(true)}
         />
 

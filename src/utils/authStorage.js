@@ -1,5 +1,3 @@
-import { registerUser } from "./localRegistry";
-
 const KEYS = {
   user: { token: "paysplit_user_token", profile: "paysplit_user" },
   admin: { token: "paysplit_admin_token", profile: "paysplit_admin" },
@@ -12,7 +10,6 @@ export function saveSession({ role = "user", token, user, remember = false }) {
   const storage = remember ? localStorage : sessionStorage;
   storage.setItem(KEYS[role].token, token);
   if (user) storage.setItem(KEYS[role].profile, JSON.stringify(user));
-  if (role === "user" && user) registerUser(user); // lets the admin see this user
 }
 
 export function getToken(role = "user") {

@@ -17,6 +17,9 @@ export const splitRuleService = {
 
   list: () => withFallback(async () => unwrap(await api.get("/split-rules")), () => localApi.listRules()),
 
+  // One rule, fresh from the server (used before editing).
+  get: (id) => withFallback(async () => unwrap(await api.get(`/split-rules/${id}`)), () => localApi.getRule(id)),
+
   create: (payload) =>
     withFallback(async () => unwrap(await api.post("/split-rules", payload)), () => localApi.createRule(payload)),
 

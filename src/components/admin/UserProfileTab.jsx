@@ -7,13 +7,14 @@ const STATUS_STYLE = {
   approved: "bg-green-50 text-green-600",
   pending: "bg-amber-50 text-amber-600",
   "not submitted": "bg-slate-100 text-slate-500",
+  failed: "bg-red-50 text-red-600",
 };
 
 function Field({ label, value }) {
   return (
     <div className="mt-4 first:mt-0">
       <p className="text-sm text-muted">{label}</p>
-      <p className="text-base font-medium text-ink">{value || "Not available"}</p>
+      <p className="text-base font-medium text-ink">{value || "Not provided"}</p>
     </div>
   );
 }
@@ -57,7 +58,7 @@ export default function UserProfileTab({ profile, kycItems }) {
         </Card>
 
         <Card title="Other Details">
-          <Field label="Salary Amount" value={naira(profile.salary)} />
+          <Field label="Salary Amount" value={profile.salary ? naira(profile.salary) : null} />
           <Field label="Phone Number:" value={profile.phone} />
           <Field label="Government ID / BVN / NIN:" value={profile.govId} />
         </Card>
@@ -65,6 +66,7 @@ export default function UserProfileTab({ profile, kycItems }) {
 
       <Card title="KYC Verification Checklist:">
         <div className="divide-y divide-line">
+          {kycItems.length === 0 && <p className="text-sm text-muted">No verification steps yet</p>}
           {kycItems.map((item) => (
             <div key={item.name} className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
               <div>

@@ -25,7 +25,6 @@ export default function AdminLogin() {
   const { mutate, isPending } = useMutation({
     mutationFn: adminService.login,
     onSuccess: (data, variables) => {
-      console.log("admin login response:", data); // remove once the shape is confirmed
       const token = data.accessToken ?? data.token;
       saveSession({ role: "admin", token, user: data.user, remember: variables.rememberMe });
       toast.success("Welcome back!");

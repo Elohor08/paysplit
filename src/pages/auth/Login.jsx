@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import { loginSchema } from "../../utils/validation";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const {
     register,
@@ -21,7 +22,7 @@ export default function Login() {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "", rememberMe: false },
+    defaultValues: { email: location.state?.email ?? "", password: "", rememberMe: false }, // prefilled after a password reset
   });
 
   const { mutate, isPending } = useMutation({

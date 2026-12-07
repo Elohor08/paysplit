@@ -30,7 +30,7 @@ function AdminWalletCard({ wallet: w }) {
 
       <div className="mt-6">
         <div className="flex justify-between text-xs text-ink">
-          <span>Target: {naira(w.target)}</span>
+          <span>Target: {w.target ? naira(w.target) : "None"}</span>
           <span>{w.progress}%</span>
         </div>
         <div className="mt-2">
@@ -45,9 +45,8 @@ function AdminWalletCard({ wallet: w }) {
   );
 }
 
-export default function UserWalletsTab({ wallets, transactions }) {
-  const activity = transactions.filter((t) => t.kind !== "beneficiary");
-
+// activity: rows from the wallet-activity endpoint, signed from the wallet's side (+ in, - out).
+export default function UserWalletsTab({ wallets, activity, userId }) {
   return (
     <div className="space-y-6">
       {wallets.length === 0 ? (
@@ -62,6 +61,7 @@ export default function UserWalletsTab({ wallets, transactions }) {
 
       <TransactionsTable
         title="All Wallet Activity"
+        userId={userId}
         rows={activity}
         filters={FILTERS}
         filterRow={(t, f) => f === "all" || (f === "in" ? t.amount > 0 : t.amount < 0)}

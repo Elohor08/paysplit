@@ -1,15 +1,21 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, ChevronRight, Eye, Upload } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, ChevronRight, Eye } from "lucide-react";
 import { toast } from "sonner";
 
 import PageContainer from "../../components/common/PageContainer";
 import SearchBox from "../../components/common/SearchBox";
 import AdminStatCard from "../../components/admin/AdminStatCard";
-import { ADMIN, naira } from "../../utils/adminData";
-import { getAllUsers, getPayments, getSalaryPaid, getUserStats } from "../../services/adminLocal";
-import { useStorageVersion } from "../../hooks/useStorageVersion";
+import Modal from "../../components/common/Modal";
+import StatusBadge from "../../components/transactions/StatusBadge";
+import { fromKobo, naira, toPaymentRow, toTransactionDetail, toUserRow } from "../../utils/adminData";
+import { adminService } from "../../services/adminService";
+import useDebounce from "../../hooks/useDebounce";
 import { getUser } from "../../utils/authStorage";
+import getErrorMessage from "../../utils/getErrorMessage";
+
+const RECENT = 5;
 
 const ordinal = (n) => {
   const s = ["th", "st", "nd", "rd"];
@@ -48,27 +54,97 @@ function Pill({ children }) {
   return <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs text-green-600">{children}</span>;
 }
 
+function MessageRow({ cols, children }) {
+  return (
+    <tr>
+      <td colSpan={cols} className="px-4 py-8 text-center text-sm text-muted">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+// Loading / error / empty row for a table body.
+function tableState(query, cols, empty) {
+  if (query.isPending) return <MessageRow cols={cols}>Loading…</MessageRow>;
+  if (query.isError) return <MessageRow cols={cols}><span className="text-red-600">{getErrorMessage(query.error)}</span></MessageRow>;
+  if (query.data.items.length === 0) return <MessageRow cols={cols}>{empty}</MessageRow>;
+  return null;
+}
+
+function DetailRow({ label, value }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
+      <span className="text-muted">{label}</span>
+      <span className="text-right font-medium text-ink break-all">{value}</span>
+    </div>
+  );
+}
+
+// GET /admin/salary-payments/{reference}
+function PaymentDetail({ reference, onClose }) {
+  const q = useQuery({
+    queryKey: ["admin", "salary-payment", reference],
+    queryFn: () => adminService.salaryPayment(reference),
+  });
+  const p = q.data ? toTransactionDetail(q.data) : null;
+
+  return (
+    <Modal title="Salary payment" onClose={onClose}>
+      {q.isLoading && <p className="py-8 text-center text-sm text-muted">Loading…</p>}
+      {q.isError && <p className="py-8 text-center text-sm text-red-600">{getErrorMessage(q.error)}</p>}
+      {p && (
+        <>
+          <div className="rounded-xl border border-line p-4 text-center">
+            <p className="text-xs text-muted">Amount paid</p>
+            <p className="mt-1 text-3xl font-semibold text-ink">{naira(p.amount)}</p>
+            <div className="mt-2">
+              <StatusBadge status={p.status} />
+            </div>
+          </div>
+          <div className="mt-3 divide-y divide-line rounded-xl border border-line px-4">
+            {p.employee && <DetailRow label="Employee" value={`${p.employee.name} (${p.employee.email})`} />}
+            <DetailRow label="From" value={p.title} />
+            {p.narration && <DetailRow label="Narration" value={p.narration} />}
+            {p.fee > 0 && <DetailRow label="Fee" value={naira(p.fee)} />}
+            <DetailRow label="Paid" value={p.completed ?? p.created} />
+            <DetailRow label="Reference" value={p.reference} />
+            {p.providerReference && <DetailRow label="Provider reference" value={p.providerReference} />}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 export default function AdminDashboard() {
   const [userQ, setUserQ] = useState("");
   const [payQ, setPayQ] = useState("");
-  const version = useStorageVersion(); // refreshes when a user acts in another tab
+  const [viewing, setViewing] = useState(null);
+  const userSearch = useDebounce(userQ.trim());
+  const paySearch = useDebounce(payQ.trim());
 
   const { greeting, weekday, rest } = todayParts();
-  const adminName = getUser("admin")?.firstName ?? ADMIN.firstName;
+  const adminName = getUser("admin")?.firstName ?? "Admin";
 
-  const USERS = useMemo(() => getAllUsers(), [version]);
-  const PAYMENTS = useMemo(() => getPayments(), [version]);
-  const SALARY_PAID = useMemo(() => getSalaryPaid(), [version]);
-  const stats = useMemo(() => getUserStats(), [version]);
-  const byId = useMemo(() => Object.fromEntries(USERS.map((u) => [u.id, u])), [USERS]);
+  const overview = useQuery({ queryKey: ["admin", "overview"], queryFn: adminService.overview });
+  const usersQ = useQuery({
+    queryKey: ["admin", "users", { limit: RECENT, search: userSearch }],
+    queryFn: () => adminService.users({ limit: RECENT, search: userSearch || undefined }),
+    placeholderData: keepPreviousData,
+  });
+  const paymentsQ = useQuery({
+    queryKey: ["admin", "salary-payments", { limit: RECENT, search: paySearch }],
+    queryFn: () => adminService.salaryPayments({ limit: RECENT, search: paySearch || undefined }),
+    placeholderData: keepPreviousData,
+  });
 
-  const match = (q, ...fields) => fields.some((f) => String(f).toLowerCase().includes(q.trim().toLowerCase()));
-
-  const users = USERS.filter((u) => match(userQ, u.name, u.email)).slice(0, 5);
-  const payments = PAYMENTS.filter((p) => {
-    const u = byId[p.userId];
-    return u && match(payQ, u.name, u.email, p.payId);
-  }).slice(0, 5);
+  const o = overview.data;
+  const stat = (v) => (overview.isPending ? "…" : overview.isError ? "—" : v);
+  const users = (usersQ.data?.items ?? []).map(toUserRow);
+  const payments = (paymentsQ.data?.items ?? []).map(toPaymentRow);
+  const usersTotal = usersQ.data?.pagination?.total ?? users.length;
+  const paymentsTotal = paymentsQ.data?.pagination?.total ?? payments.length;
 
   return (
     <PageContainer>
@@ -83,7 +159,7 @@ export default function AdminDashboard() {
         <AdminStatCard
           title="Total Users"
           to="/admin/users"
-          value={stats.total}
+          value={stat(o?.totalUsers)}
           left="Enrolled Employees"
           right={
             <Link to="/admin/users" className="text-brand-500 underline">
@@ -94,20 +170,20 @@ export default function AdminDashboard() {
         <AdminStatCard
           title="Verified Users"
           to="/admin/users"
-          value={stats.verified}
-          left={`${stats.rate}% verification rate`}
+          value={stat(o?.verifiedUsers)}
+          left={`${o?.verificationRate ?? 0}% verification rate`}
         />
         <AdminStatCard
-          title="Pending Verification"
+          title="Unverified Users"
           to="/admin/users"
-          value={stats.pending}
-          left="Pending compliance ID review"
+          value={stat(o?.unverifiedUsers)}
+          left="Haven't completed KYC"
         />
         <AdminStatCard
           title="Total Salary Paid"
           to="/admin/users"
-          value={naira(SALARY_PAID.total)}
-          left={`disbursed to ${SALARY_PAID.employees} employees`}
+          value={stat(naira(fromKobo(o?.totalSalaryPaid?.amount)))}
+          left={`disbursed to ${o?.totalSalaryPaid?.employeeCount ?? 0} employees`}
         />
       </div>
 
@@ -120,7 +196,7 @@ export default function AdminDashboard() {
             footer={
               <>
                 <span>
-                  Showing {users.length} of {USERS.length} activity entries
+                  Showing {users.length} of {usersTotal} users
                 </span>
                 <Link to="/admin/users" className="flex items-center gap-1 text-brand-500">
                   View Full List <ChevronRight className="h-4 w-4" />
@@ -142,13 +218,7 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {users.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted">
-                      No users found
-                    </td>
-                  </tr>
-                )}
+                {tableState(usersQ, 6, "No users found")}
                 {users.map((u) => (
                   <tr key={u.id} className="border-b border-line last:border-0">
                     <td className={td}>
@@ -181,7 +251,7 @@ export default function AdminDashboard() {
             footer={
               <>
                 <span>
-                  Showing {payments.length} of {PAYMENTS.length} activity entries
+                  Showing {payments.length} of {paymentsTotal} payments
                 </span>
                 <button
                   type="button"
@@ -204,15 +274,9 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {payments.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted">
-                      No payments found
-                    </td>
-                  </tr>
-                )}
+                {tableState(paymentsQ, 5, "No payments found")}
                 {payments.map((p) => {
-                  const u = byId[p.userId];
+                  const u = p.employee;
                   return (
                     <tr key={p.id} className="border-b border-line last:border-0">
                       <td className={td}>
@@ -226,7 +290,7 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                       </td>
-                      <td className={`${td} whitespace-nowrap`}>{p.payId}</td>
+                      <td className={`${td} whitespace-nowrap`}>{p.reference}</td>
                       <td className={td}>
                         <Pill>{p.status}</Pill>
                       </td>
@@ -234,11 +298,11 @@ export default function AdminDashboard() {
                       <td className={`${td} text-right`}>
                         <button
                           type="button"
-                          aria-label={`Download receipt for ${p.payId}`}
-                          onClick={() => toast.info("Receipt download is coming soon")}
+                          aria-label={`View payment ${p.reference}`}
+                          onClick={() => setViewing(p.reference)}
                           className="inline-flex text-ink"
                         >
-                          <Upload className="h-5 w-5" />
+                          <Eye className="h-5 w-5" />
                         </button>
                       </td>
                     </tr>
@@ -249,6 +313,8 @@ export default function AdminDashboard() {
           </Panel>
         </div>
       </div>
+
+      {viewing && <PaymentDetail reference={viewing} onClose={() => setViewing(null)} />}
     </PageContainer>
   );
 }

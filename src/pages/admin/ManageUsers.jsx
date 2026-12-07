@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { toast } from "sonner";
 
@@ -8,16 +9,16 @@ import Breadcrumb from "../../components/common/Breadcrumb";
 import SearchBox from "../../components/common/SearchBox";
 import PillTabs from "../../components/common/PillTabs";
 import Button from "../../components/common/Button";
-import Modal from "../../components/common/Modal";
 import Pagination from "../../components/transactions/Pagination";
 import AdminStatCard from "../../components/admin/AdminStatCard";
-import { naira } from "../../utils/adminData";
-import { getAllUsers, getEmployeePay, getUserStats, payUser } from "../../services/adminLocal";
-import { useStorageVersion } from "../../hooks/useStorageVersion";
+import { UNAVAILABLE, naira, toUserRow } from "../../utils/adminData";
+import { adminService } from "../../services/adminService";
+import useDebounce from "../../hooks/useDebounce";
 import getErrorMessage from "../../utils/getErrorMessage";
 
 const PAGE_SIZE = 5;
 
+// Same keys as the API's `verification` filter.
 const FILTERS = [
   { key: "all", label: "All" },
   { key: "verified", label: "Verified" },
@@ -25,37 +26,43 @@ const FILTERS = [
 ];
 
 const KYC_VIEW = {
-  verified: { label: "Verified", color: "text-green-600", note: "BVN + Biometrics ID" },
-  pending: { label: "Pending", color: "text-amber-600", note: "ID under review" },
-  unverified: { label: "Unverified", color: "text-red-600", note: "Not started" },
+  verified: { label: "Verified", color: "text-green-600" },
+  pending: { label: "Pending", color: "text-amber-600" },
+  unverified: { label: "Unverified", color: "text-red-600" },
 };
 
 const th = "px-4 py-3 text-left text-xs font-normal text-muted whitespace-nowrap";
 const td = "px-4 py-4 text-sm text-ink align-middle";
 
+function MessageRow({ children }) {
+  return (
+    <tr>
+      <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
 export default function ManageUsers() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const [paying, setPaying] = useState(null);
-  const [tick, setTick] = useState(0);
-  const version = useStorageVersion(); // refreshes when a user acts in another tab
+  const search = useDebounce(query.trim());
 
-  const USERS = useMemo(() => getAllUsers(), [version, tick]);
-  const stats = useMemo(() => getUserStats(), [version, tick]);
+  const overview = useQuery({ queryKey: ["admin", "overview"], queryFn: adminService.overview });
+  const params = { page, limit: PAGE_SIZE, search: search || undefined, verification: filter };
+  const usersQ = useQuery({
+    queryKey: ["admin", "users", params],
+    queryFn: () => adminService.users(params),
+    placeholderData: keepPreviousData,
+  });
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return USERS.filter((u) => {
-      if (filter === "verified" && u.kyc !== "verified") return false;
-      if (filter === "unverified" && u.kyc === "verified") return false;
-      return !q || [u.name, u.email, u.country].some((f) => String(f).toLowerCase().includes(q));
-    });
-  }, [USERS, query, filter]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const current = Math.min(page, totalPages);
-  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const o = overview.data;
+  const stat = (v) => (overview.isPending ? "…" : overview.isError ? "—" : v);
+  const rows = (usersQ.data?.items ?? []).map(toUserRow);
+  const total = usersQ.data?.pagination?.total ?? rows.length;
+  const totalPages = Math.max(1, usersQ.data?.pagination?.pages ?? 1);
 
   const changeQuery = (v) => {
     setQuery(v);
@@ -66,35 +73,24 @@ export default function ManageUsers() {
     setPage(1);
   };
 
-  const confirmPay = () => {
-    try {
-      payUser(paying.id);
-      toast.success(`Salary paid to ${paying.name}`);
-      setTick((t) => t + 1);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-    setPaying(null);
-  };
-
   return (
     <PageContainer>
       <h1 className="text-3xl font-medium text-ink sm:text-4xl">Users</h1>
       <Breadcrumb items={[{ label: "Dashboard", to: "/admin/dashboard" }, { label: "Manage Users" }]} />
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <AdminStatCard title="Total Users" to="/admin/users" value={stats.total} left="Enrolled Employees" />
+        <AdminStatCard title="Total Users" to="/admin/users" value={stat(o?.totalUsers)} left="Enrolled Employees" />
         <AdminStatCard
           title="Verified Users"
           to="/admin/users"
-          value={stats.verified}
-          left={`${stats.rate}% verification rate`}
+          value={stat(o?.verifiedUsers)}
+          left={`${o?.verificationRate ?? 0}% verification rate`}
         />
         <AdminStatCard
-          title="Pending Verification"
+          title="Unverified Users"
           to="/admin/users"
-          value={stats.pending}
-          left="Pending compliance ID review"
+          value={stat(o?.unverifiedUsers)}
+          left="Haven't completed KYC"
         />
       </div>
 
@@ -124,15 +120,15 @@ export default function ManageUsers() {
                 </tr>
               </thead>
               <tbody>
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">
-                      No employees found
-                    </td>
-                  </tr>
+                {usersQ.isPending && <MessageRow>Loading employees…</MessageRow>}
+                {usersQ.isError && (
+                  <MessageRow>
+                    <span className="text-red-600">{getErrorMessage(usersQ.error)}</span>
+                  </MessageRow>
                 )}
+                {usersQ.isSuccess && rows.length === 0 && <MessageRow>No employees found</MessageRow>}
                 {rows.map((u) => {
-                  const pay = getEmployeePay(u.id);
+                  const { pay } = u;
                   const kyc = KYC_VIEW[u.kyc];
                   return (
                     <tr key={u.id} className="border-b border-line last:border-0">
@@ -144,7 +140,7 @@ export default function ManageUsers() {
                       <td className={`${td} whitespace-nowrap`}>{u.joined}</td>
                       <td className={td}>
                         <p className={kyc.color}>{kyc.label}</p>
-                        <p className="text-xs text-muted">{kyc.note}</p>
+                        <p className="text-xs text-muted">{u.kycNote}</p>
                       </td>
                       <td className={td}>
                         {pay.account ? (
@@ -163,16 +159,14 @@ export default function ManageUsers() {
                       <td className={`${td} whitespace-nowrap`}>{naira(pay.salary)}</td>
                       <td className={td}>
                         <div className="flex items-center justify-end gap-3">
-                          {u.kyc !== "verified" ? (
-                            <span className="text-xs text-muted">Awaiting KYC</span>
-                          ) : pay.paid ? (
+                          {pay.paidThisMonth ? (
                             <span className="text-green-600">Paid</span>
-                          ) : !pay.canPay ? (
-                            <span className="text-xs text-muted">Salary not set</span>
-                          ) : (
-                            <Button className="!h-9 !w-auto px-4" onClick={() => setPaying(u)}>
+                          ) : pay.eligible ? (
+                            <Button className="!h-9 !w-auto px-4" onClick={() => toast.info(UNAVAILABLE.paySalary)}>
                               Pay salary
                             </Button>
+                          ) : (
+                            <span className="max-w-[140px] text-right text-xs text-muted">{pay.reason}</span>
                           )}
                           <Link to={`/admin/users/${u.id}`} aria-label={`View ${u.name}`} className="text-ink">
                             <Eye className="h-5 w-5" />
@@ -188,27 +182,12 @@ export default function ManageUsers() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-muted">
             <span>
-              Showing {rows.length} of {filtered.length} employees
+              Showing {rows.length} of {total} employees
             </span>
-            <Pagination page={current} totalPages={totalPages} onChange={setPage} />
+            <Pagination page={Math.min(page, totalPages)} totalPages={totalPages} onChange={setPage} />
           </div>
         </section>
       </div>
-
-      {paying && (
-        <Modal
-          title="Pay salary"
-          subtitle={`Send ${naira(getEmployeePay(paying.id).salary)} to ${paying.name}?`}
-          onClose={() => setPaying(null)}
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="outline" onClick={() => setPaying(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmPay}>Pay salary</Button>
-          </div>
-        </Modal>
-      )}
     </PageContainer>
   );
 }

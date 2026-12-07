@@ -36,7 +36,8 @@ const withBalances = (list, s) =>
     ...w,
     balance: (Number(w.balance ?? w.availableBalance) || 0) + (s.balances?.[w.id] || 0),
   }));
-const allWallets = (s) => withBalances(mergeById(s.wallets, recall("wallets")), s);
+const allWallets = (s) =>
+  withBalances(mergeById(s.wallets, recall("wallets")).filter((w) => !s.hidden.includes(w.id)), s);
 const allBeneficiaries = (s) =>
   mergeById(s.beneficiaries, recall("beneficiaries")).filter((b) => !s.hidden.includes(b.id));
 
@@ -116,7 +117,7 @@ const fileToDataUrl = (file) =>
   });
 
 /* ---------- salary account ---------- */
-// Same formula adminLocal.js uses, so admin and user always see the same number.
+// Stable demo account number derived from the user key.
 const accountNumberFor = (key) => {
   let h = 5381;
   for (const c of String(key)) h = (h * 33) ^ c.charCodeAt(0);
@@ -304,6 +305,9 @@ export const localApi = {
   /* ---------- wallets ---------- */
   listWallets: () => ({ wallets: allWallets(read()) }),
 
+  // Same eight colours the API's wallet form accepts.
+  accentColors: () => ["green", "orange", "purple", "blue", "red", "yellow", "teal", "pink"],
+
   createWallet: (p) => {
     const s = read();
     if (allWallets(s).some((w) => String(w.name).toLowerCase() === p.name.toLowerCase())) {
@@ -361,6 +365,22 @@ export const localApi = {
     else s.wallets.push(next);
     writeStore(s);
     return next;
+  },
+
+  // Like the API: only an empty wallet can be deleted, and its split rule goes with it.
+  deleteWallet: (id) => {
+    const s = read();
+    const w = allWallets(s).find((x) => x.id === id);
+    if (!w) throw localError(404, "WALLET_NOT_FOUND", "Wallet not found");
+    if ((Number(w.balance) || 0) > 0) {
+      throw localError(409, "WALLET_NOT_EMPTY", "Move the money out of this wallet before deleting it.");
+    }
+    s.wallets = s.wallets.filter((x) => x.id !== id);
+    s.rules = s.rules.filter((r) => r.destinationId !== id);
+    s.hidden = [...s.hidden, id]; // hides a server-cached copy too
+    delete s.balances[id];
+    writeStore(s);
+    return { deleted: true };
   },
 
   // Move money from a wallet back to the salary account.
@@ -532,6 +552,12 @@ export const localApi = {
       rows = rows.filter((r) => `${r.name} ${r.destinationLabel}`.toLowerCase().includes(q));
     }
     return paginate(rows, params);
+  },
+
+  getRule: (id) => {
+    const rule = read().rules.find((r) => r.id === id);
+    if (!rule) throw localError(404, "RULE_NOT_FOUND", "Split rule not found");
+    return rule;
   },
 
   createRule: (p) => {
@@ -834,7 +860,27 @@ export const localApi = {
     return t;
   },
 
-  notifications: (params = {}) => ({ notifications: read().notifications.slice(0, params.limit ?? 5) }),
+  notifications: (params = {}) => {
+    const all = read().notifications;
+    const rows = params.unreadOnly ? all.filter((n) => !n.readAt) : all;
+    return { notifications: rows.slice(0, params.limit ?? 5), unreadCount: all.filter((n) => !n.readAt).length };
+  },
+
+  markNotificationRead: (id) => {
+    const s = read();
+    const n = s.notifications.find((x) => x.id === id);
+    if (n && !n.readAt) n.readAt = now();
+    writeStore(s);
+    return { read: true };
+  },
+
+  markAllNotificationsRead: () => {
+    const s = read();
+    const at = now();
+    s.notifications.forEach((n) => (n.readAt ??= at));
+    writeStore(s);
+    return { read: true };
+  },
 
   exportCsv: () => {
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;

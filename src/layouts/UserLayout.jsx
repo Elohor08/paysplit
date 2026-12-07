@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Search } from "lucide-react";
+import { Search } from "lucide-react";
 
 import Logo from "../components/common/Logo";
+import NotificationBell from "../components/navigation/NotificationBell";
 import ProfileMenu from "../components/navigation/ProfileMenu";
 import SignOutModal from "../components/navigation/SignOutModal";
 import { authService } from "../services/authService";
 import { kycService } from "../services/kycService";
 import { salaryAccountService } from "../services/salaryAccountService";
-import { clearSession, getUser } from "../utils/authStorage";
+import { clearSession, getUser, updateUser } from "../utils/authStorage";
 import { normalizeAccount } from "../utils/dashboardData";
 import { isKycApproved } from "../utils/kycGate";
 import { isDemo } from "../utils/localStore";
@@ -30,7 +31,17 @@ export default function UserLayout() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const modeRef = useRef(isDemo());
 
-  const user = getUser("user");
+  // GET /auth/me keeps the saved user (name shown in the header) in step with the server.
+  const meQ = useQuery({ queryKey: ["auth-me"], queryFn: authService.me, staleTime: 5 * 60_000 });
+  const me = meQ.data?.user ?? meQ.data;
+  useEffect(() => {
+    if (!me?.email) return;
+    // Never touch `id`: the local fallback keys each user's data by it.
+    const { email, firstName, lastName, profileImageUrl } = me;
+    updateUser("user", { email, firstName, lastName, profileImageUrl });
+  }, [me]);
+
+  const user = me?.email ? { ...getUser("user"), firstName: me.firstName, lastName: me.lastName } : getUser("user");
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Account";
 
   const accountQ = useQuery({ queryKey: ["salary-account"], queryFn: salaryAccountService.get });
@@ -90,9 +101,7 @@ export default function UserLayout() {
             <button type="button" aria-label="Search" className={iconBtn}>
               <Search className="h-[18px] w-[18px]" />
             </button>
-            <button type="button" aria-label="Notifications" className={iconBtn}>
-              <Bell className="h-[18px] w-[18px]" />
-            </button>
+            <NotificationBell />
             <ProfileMenu
               name={fullName}
               tier={tier}
