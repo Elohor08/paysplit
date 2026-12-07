@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -13,7 +13,6 @@ import { salaryAccountService } from "../services/salaryAccountService";
 import { clearSession, getUser, updateUser } from "../utils/authStorage";
 import { normalizeAccount } from "../utils/dashboardData";
 import { isKycApproved } from "../utils/kycGate";
-import { isDemo } from "../utils/localStore";
 
 const links = [
   { to: "/dashboard", label: "Dashboard" },
@@ -29,7 +28,6 @@ export default function UserLayout() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const modeRef = useRef(isDemo());
 
   // GET /auth/me keeps the saved user (name shown in the header) in step with the server.
   const meQ = useQuery({ queryKey: ["auth-me"], queryFn: authService.me, staleTime: 5 * 60_000 });
@@ -49,16 +47,6 @@ export default function UserLayout() {
 
   const account = normalizeAccount(accountQ.data);
   const tier = isKycApproved(kycQ.data) === true ? "Tier 2" : "Tier 1";
-
-  // If the data source changes (API <-> local storage), refetch everything else from the new one.
-  useEffect(() => {
-    if (!kycQ.data) return;
-    const current = isDemo();
-    if (current !== modeRef.current) {
-      modeRef.current = current;
-      queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "kyc-status" });
-    }
-  }, [kycQ.data, queryClient]);
 
   // Always sign out locally, even if the server call fails (e.g. expired token).
   const logout = useMutation({

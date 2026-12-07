@@ -24,7 +24,6 @@ import { normalizeWalletList } from "../../utils/destinationData";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { resizeImage } from "../../utils/image";
 import { isKycApproved } from "../../utils/kycGate";
-import { isDemo } from "../../utils/localStore";
 import { normalizeProfile } from "../../utils/profileData";
 
 const EMPTY = []; // stable reference, so the form defaults don't change on every render
@@ -51,8 +50,8 @@ export default function Profile() {
     ? { employerName: raw.employerName, monthlyAmount: Number(raw.monthlyAmount) || 0, paydayDay: Number(raw.paydayDay) || 0 }
     : null;
 
-  // Locked only when the server itself says KYC is approved (not in local demo mode).
-  const verified = isKycApproved(kycQ.data) === true && !isDemo();
+  // Names are locked once KYC is approved.
+  const verified = isKycApproved(kycQ.data) === true;
   const fullName = [profile.firstName, profile.lastName].filter(Boolean).join(" ") || "Your profile";
   const tier = profile.tier ?? (verified ? "Tier 2" : "Tier 1");
 

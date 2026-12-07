@@ -11,7 +11,6 @@ import { setupService } from "../../services/setupService";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { toKobo, toNaira } from "../../utils/money";
 import { incomeSchema } from "../../utils/validation";
-import { tryKycSkip } from "../../utils/kycGate";
 
 const ordinal = (n) => {
   const s = ["th", "st", "nd", "rd"];
@@ -54,10 +53,7 @@ export default function IncomeStep({ onNext, onSkip }) {
       console.log("save income response:", res); // remove once confirmed
       onNext();
     },
-   onError: (error) => {
-  if (tryKycSkip(error, onNext)) return;
-  toast.error(getErrorMessage(error));
-},
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
 
   const onSubmit = (v) =>

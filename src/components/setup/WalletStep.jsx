@@ -12,7 +12,6 @@ import { walletService } from "../../services/walletService";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { toKobo } from "../../utils/money";
 import { walletSchema } from "../../utils/validation";
-import { tryKycSkip } from "../../utils/kycGate";
 import useAccentColors from "../../hooks/useAccentColors";
 
 // The spec lists these eight accent colours as a fixed enum.
@@ -53,7 +52,6 @@ export default function WalletStep({ onNext, onBack }) {
       onNext();
     },
     onError: (error) => {
-     if (tryKycSkip(error, onNext)) return;
       const code = error.response?.data?.code;
       if (code === "WALLET_NAME_TAKEN") {
         setError("name", { message: "You already have a wallet with this name" });

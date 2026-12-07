@@ -1,5 +1,4 @@
 import { Briefcase, FileText, Share2, Wallet } from "lucide-react";
-import { tryKycSkip } from "../../utils/kycGate";
 
 const STEPS = [
   { label: "Income", caption: "Salary Info", Icon: Briefcase },

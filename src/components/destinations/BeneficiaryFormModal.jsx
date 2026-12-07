@@ -14,7 +14,6 @@ import useCategories from "../../hooks/useCategories";
 import { beneficiaryService } from "../../services/beneficiaryService";
 import asList from "../../utils/asList";
 import getErrorMessage from "../../utils/getErrorMessage";
-import { isKycBlocked } from "../../utils/kycGate";
 import { beneficiaryEditSchema, beneficiarySchema } from "../../utils/validation";
 
 function ReadOnly({ label, value }) {
@@ -75,7 +74,6 @@ export default function BeneficiaryFormModal({ beneficiary, onClose, onSaved }) 
     onSuccess: (res) => setAccountName(res?.accountName ?? ""),
     onError: (error) => {
       setAccountName("");
-      if (isKycBlocked(error)) return;
       const code = error.response?.data?.code;
       setError("accountNumber", {
         message: code === "ACCOUNT_NOT_FOUND" ? "We couldn't find this account" : getErrorMessage(error),

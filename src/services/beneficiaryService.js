@@ -1,69 +1,25 @@
 import api from "./api";
-import { localApi } from "./localApi";
-import { remember, withFallback } from "../utils/localStore";
-import asList from "../utils/asList";
-
-const unwrap = (res) => res.data?.data ?? res.data;
+import { unwrap, unwrapPage } from "./unwrap";
 
 export const beneficiaryService = {
-  getBanks: () =>
-    withFallback(
-      async () => {
-        const data = unwrap(await api.get("/banks"));
-        remember("banks", asList(data));
-        return data;
-      },
-      () => localApi.banks()
-    ),
+  getBanks: async () => unwrap(await api.get("/banks")),
 
-  resolve: (payload) =>
-    withFallback(
-      async () => unwrap(await api.post("/beneficiaries/resolve", payload)),
-      () => localApi.resolveAccount(payload)
-    ),
+  // Look up the account name for a bank + account number.
+  resolve: async (payload) => unwrap(await api.post("/beneficiaries/resolve", payload)),
 
-  // Un-paged list used by dropdowns. No params on purpose (see walletService.list).
-  list: () =>
-    withFallback(
-      async () => {
-        const data = unwrap(await api.get("/beneficiaries"));
-        remember("beneficiaries", asList(data));
-        return data;
-      },
-      () => localApi.listBeneficiaries()
-    ),
+  // Un-paged list used by dropdowns.
+  list: async () => unwrap(await api.get("/beneficiaries")),
 
   // Paged and filtered list for the Destinations table.
-  page: (params) =>
-    withFallback(
-      async () => unwrap(await api.get("/beneficiaries", { params })),
-      () => localApi.listBeneficiaries(params)
-    ),
+  page: async (params) => unwrapPage(await api.get("/beneficiaries", { params })),
 
-  get: (id) =>
-    withFallback(async () => unwrap(await api.get(`/beneficiaries/${id}`)), () => localApi.getBeneficiary(id)),
+  get: async (id) => unwrap(await api.get(`/beneficiaries/${id}`)),
 
-  create: (payload) =>
-    withFallback(
-      async () => unwrap(await api.post("/beneficiaries", payload)),
-      () => localApi.createBeneficiary(payload)
-    ),
+  create: async (payload) => unwrap(await api.post("/beneficiaries", payload)),
 
-  update: (id, payload) =>
-    withFallback(
-      async () => unwrap(await api.patch(`/beneficiaries/${id}`, payload)),
-      () => localApi.updateBeneficiary(id, payload)
-    ),
+  update: async (id, payload) => unwrap(await api.patch(`/beneficiaries/${id}`, payload)),
 
-  remove: (id) =>
-    withFallback(
-      async () => unwrap(await api.delete(`/beneficiaries/${id}`)),
-      () => localApi.deleteBeneficiary(id)
-    ),
+  remove: async (id) => unwrap(await api.delete(`/beneficiaries/${id}`)),
 
-  transactions: (id, params) =>
-    withFallback(
-      async () => unwrap(await api.get(`/beneficiaries/${id}/transactions`, { params })),
-      () => localApi.beneficiaryTransactions(id, params)
-    ),
+  transactions: async (id, params) => unwrapPage(await api.get(`/beneficiaries/${id}/transactions`, { params })),
 };

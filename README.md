@@ -58,8 +58,6 @@ Vite reads these at **build time**, so restart `npm run dev` or redeploy after c
 | Variable | Purpose |
 |---|---|
 | `VITE_API_BASE_URL` | Base URL of the provided API, ending in `/api/v1` (`https://paysplit-be-dev-14573850302.europe-west1.run.app/api/v1`) |
-| `VITE_KYC_DEV_SKIP` | `true` turns on the local-storage fallback (see below) |
-| `VITE_LOCAL_ONLY` | Optional. `true` skips the API for all post-login data |
 | `VITE_SUPPORT_EMAIL` | Support address shown in the app |
 
 No secrets belong in the client or the repo. `.env` is git-ignored.
@@ -70,28 +68,13 @@ The app deploys to Vercel as a static Vite build. `vercel.json` rewrites every p
 
 ## My approach
 
-**API-first, with a deliberate local fallback.** Sign-up, email verification and sign-in use the real API. Everything after sign-in calls the real API first.
+**Everything uses the real PaySplit API.** Sign-up, KYC, salary account, wallets, beneficiaries, split rules, splits, transactions, notifications, profile and the admin portal all call the provided endpoints. All 79 documented endpoints are used. Money from the API is in kobo (₦1 = 100) and is converted for display.
 
-During development the dev backend's identity endpoint (`POST /api/v1/kyc/identity/nigeria`) returned `422 IDENTITY_NOT_FOUND` for every BVN/NIN I tried, in my app and directly in Swagger, and some Swagger request bodies did not match what the API accepts (for example `PUT /kyc/profile`). Since KYC gates everything after it, I added a fallback so the rest of the product could still be built and demonstrated within the timebox. This was a conscious trade-off, and I reported the backend issues to my coding mentors and to support.
+**A temporary fallback, now removed.** During the 48-hour build, the dev identity endpoint (`POST /api/v1/kyc/identity/nigeria`) returned `422 IDENTITY_NOT_FOUND` for every BVN/NIN I tried, and some Swagger request bodies were out of date (for example `PUT /kyc/profile`). KYC gates everything after it, so I temporarily added a browser-storage fallback to finish and demonstrate the flow, and reported the issues to support and my mentors. Support then fixed the Swagger docs and confirmed the dev environment uses Dojah's sandbox. With sandbox test data, KYC passes on the real API, so I removed the fallback and the app now relies on the API alone. On first load the app also clears any data the old fallback left in the browser.
 
-How the fallback works:
-- Each service method is wrapped in `withFallback(apiCall, localCall)`. It tries the API; if the network is down, the server returns a 5xx, or the server refuses because KYC is not approved, it uses the local implementation instead.
-- Real errors still reach the UI (validation errors, name taken, wrong password, 401).
-- KYC always tries the API first, so real verification takes over the moment the endpoint works. When the server reports KYC approved, the app switches back to the API.
-- Local data is stored **per signed-in user**, so accounts on one browser never mix.
-- Local KYC stores progress flags only. It never stores ID numbers, photos or selfies.
-- No on-screen label announces the mode. The behaviour is documented here instead.
+**Salary simulation.** The API has no admin endpoint to pay a salary. The PaySplit backend team confirmed that `POST /salary-account/simulate-credit` is how salary payments are simulated for now, so the user dashboard has a **Simulate salary** button. A credit of at least half the expected monthly salary is split automatically by the backend; **Run Now** (`POST /split-runs`) splits the current salary account balance on demand.
 
-**Local split engine** (mirrors the PRD and API rules as closely as I could):
-- Money is stored as integer **kobo**. No floating-point money.
-- Rules run in ascending priority order (1 first).
-- Percentages are calculated from the credited salary. A fixed amount that can't be paid in full is **skipped**, not partly paid, and the run continues with the next rule.
-- Each credit can be split only once, so pressing Run Now twice cannot double-allocate.
-- A credit of at least half the expected monthly salary splits automatically (as the API describes); a smaller one waits for Run Now.
-- Every run keeps a snapshot of its rules, so history survives later edits and deletes of rules or destinations.
-- Remaining salary stays in the salary account.
-
-**Admin portal** uses the real admin API (`/api/v1/admin/*`) only, with no local fallback, so it shows the same users, KYC status, salary accounts, rules and transactions as the backend. Money from the API is in kobo and is converted to naira for display. An expired admin token signs the admin out and returns to `/admin/login`.
+**Admin portal** uses the admin API (`/api/v1/admin/*`), so it shows the same users, KYC status, salary accounts, rules and transactions as the backend. Money from the API is in kobo and is converted to naira for display. An expired admin token signs the admin out and returns to `/admin/login`.
 
 Three admin actions have no API endpoint yet, so the buttons show a "not available yet" message instead of faking a result: paying a salary (the official PaySplit admin frontend shows the same message), deleting a user's beneficiary, and changing the admin password. I reported the missing pay-salary endpoint to support.
 
@@ -103,13 +86,13 @@ Three admin actions have no API endpoint yet, so the buttons show a "not availab
 | **React 19** | Component model suits a UI built from many repeated pieces (stat cards, tables, modals, steppers). |
 | **React Router 7** | Nested routes fit the layouts: user shell, admin shell, and the setup checklist rendered as a route-driven modal over the dashboard. |
 | **TanStack Query 5** | Server state, caching and loading/error states per screen. After a salary credit or split, one `invalidateQueries` call refreshes the dashboard, wallets, activity and chart together. |
-| **Axios** | Interceptors keep token handling and error shaping in one place, and the local fallback reuses the same error shape the UI already reads. |
+| **Axios** | Interceptors attach the right token (user or admin) and handle an expired admin session in one place. |
 | **react-hook-form + zod (+ @hookform/resolvers)** | Typed, reusable validation for forms (sign-up, wallet, beneficiary, rule, receive salary) with little re-rendering. Rules live next to the form and give clear inline messages. |
 | **Tailwind CSS 4** (`@tailwindcss/vite`) | Quick, consistent styling to match the supplied designs, with no separate CSS files to keep in sync. |
 | **sonner** | Lightweight toasts for success and error feedback. |
 | **lucide-react** | Consistent icon set that tree-shakes. |
 | **ESLint** (with React Hooks and React Refresh plugins) | Catches hook mistakes early. |
-| **Browser `localStorage`** | The fallback data layer. It needs no backend, works offline, and is easy to scope per user. |
+| **Browser storage** | Holds only the sign-in token and basic profile ("Remember me" uses `localStorage`, otherwise `sessionStorage`). |
 | **Vercel** | Free hosting with Git-based deploys and simple SPA rewrites. |
 | **GitHub** | Public repository and deploy source. |
 
@@ -121,10 +104,8 @@ Open https://paysplit-plum.vercel.app/admin/login and sign in with the PaySplit 
 
 ## Known limitations
 
-- The dev API verifies identity against Dojah's sandbox, so only Dojah sandbox BVN/NIN test values pass KYC there. If the API refuses KYC, the app falls back to local storage, where KYC does no real verification.
-- Account numbers and beneficiary names created locally are generated for demonstration. They are not real bank data.
-- Local data lives in one browser. Clearing site data erases it.
-- Login and sign-up always use the real API. I do not store passwords in the browser.
+- The dev API verifies identity against Dojah's sandbox, so only Dojah sandbox BVN/NIN test values pass KYC there (for example BVN `22222222222`, NIN `70123456789`). Real BVN/NIN numbers are not found in the sandbox.
+- Passwords are never stored in the browser.
 - The admin API has no endpoints to pay a salary, delete a beneficiary or change the admin password, so those admin actions show "not available yet".
 - The admin header's notification bell is not wired up: the API has no admin notification endpoints.
 - Salary payments come from the dev/QA simulate-credit endpoint, not a real employer transfer.

@@ -12,7 +12,6 @@ import useCategories from "../../hooks/useCategories";
 import { beneficiaryService } from "../../services/beneficiaryService";
 import asList from "../../utils/asList";
 import getErrorMessage from "../../utils/getErrorMessage";
-import { isKycBlocked, tryKycSkip } from "../../utils/kycGate";
 import { beneficiarySchema } from "../../utils/validation";
 
 export default function BeneficiaryStep({ onNext, onBack }) {
@@ -49,10 +48,6 @@ export default function BeneficiaryStep({ onNext, onBack }) {
     },
     onError: (error) => {
       setAccountName("");
-      // If KYC is what blocked the lookup, don't claim the account is wrong.
-      // The final save will deal with it.
-      if (isKycBlocked(error)) return;
-
       const code = error.response?.data?.code;
       setError("accountNumber", {
         message:
@@ -81,8 +76,6 @@ export default function BeneficiaryStep({ onNext, onBack }) {
       onNext();
     },
     onError: (error) => {
-      if (tryKycSkip(error, onNext)) return;
-
       const code = error.response?.data?.code;
       if (code === "BENEFICIARY_EXISTS") {
         setError("accountNumber", { message: "You've already added this account" });

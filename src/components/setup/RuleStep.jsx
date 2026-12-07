@@ -11,7 +11,6 @@ import { splitRuleService } from "../../services/splitRuleService";
 import { walletService } from "../../services/walletService";
 import asList from "../../utils/asList";
 import getErrorMessage from "../../utils/getErrorMessage";
-import { tryKycSkip } from "../../utils/kycGate";
 import { formatNaira, toKobo } from "../../utils/money";
 import { ruleSchema } from "../../utils/validation";
 
@@ -100,8 +99,6 @@ export default function RuleStep({ onDone, canSkip = false }) {
       onDone();
     },
     onError: (error) => {
-      if (tryKycSkip(error, onDone)) return;
-
       const code = error.response?.data?.code;
       const message = ERRORS[code] ?? getErrorMessage(error);
       if (code === "ALLOCATION_EXCEEDS_SALARY" || code === "INVALID_RULE_VALUE") {
